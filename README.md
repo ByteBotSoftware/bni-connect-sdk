@@ -93,6 +93,8 @@ npm run verify:live -- --json ./live-check.json
 
 All five portal OAuth credentials (`identity`, `visitor`, `groups`, `connections`, `testimonials`) are auto-discovered at runtime when `BNI_<PORTAL>_CLIENT_ID` / `BNI_<PORTAL>_CLIENT_SECRET` env vars are not set. User credentials may also be supplied via `BNI_USER_FILE` / `BNI_PASS_FILE`. Pass `--probe-validation-errors` to send empty `{}` payloads to the four create-only slip endpoints and verify structured HTTP `400` `apiErrors` without mutating data. Output and JSON reports contain only PII-free structural metadata and exit `0` on success or `1` on any failure.
 
+For automated drift detection, [`.github/workflows/live-drift-sweep.yml`](.github/workflows/live-drift-sweep.yml) runs this sweep weekly (and on manual `workflow_dispatch`) once `BNI_USERNAME` and `BNI_PASSWORD` are set as GitHub Actions repository secrets, uploading the zero-PII JSON report as a workflow artifact and automatically opening, updating, or closing a `[Drift]` issue if BNI Connect changes an API schema, portal bundle, or legacy HTML report.
+
 ## FAQ
 
 ### How does portal OAuth authentication work without configuring client secrets?

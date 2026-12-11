@@ -1,0 +1,383 @@
+name: Live Drift Sweep
+
+on:
+  schedule:
+    - cron: '17 13 * * 1'
+  workflow_dispatch:
+    inputs:
+      probe_validation_errors:
+        description: 'Also probe non-mutating empty {} slip validation errors'
+        type: boolean
+        default: true
+      manage_issue:
+        description: 'Open/update/close a drift tracking issue on GitHub'
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: live-drift-sweep
+  cancel-in-progress: false
+
+jobs:
+  drift-sweep:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check credentials configuration
+        id: creds
+        env:
+          HAS_USER: ${{ secrets.BNI_USERNAME != '' }}
+          HAS_PASS: ${{ secrets.BNI_PASSWORD != '' }}
+        run: |
+          if [ "$HAS_USER" = "true" ] && [ "$HAS_PASS" = "true" ]; then
+            echo "configured=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "configured=false" >> "$GITHUB_OUTPUT"
+            {
+              echo "## Live Drift Sweep skipped"
+              echo ""
+              echo "Both \`BNI_USERNAME\` and \`BNI_PASSWORD\` GitHub Actions repository secrets must be configured to enable scheduled live drift sweeps."
+              echo ""
+              echo "No sweep was executed and no drift issue was opened or modified."
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::notice::BNI_USERNAME and/or BNI_PASSWORD repository secrets are not configured; skipping live drift sweep."
+          fi
+
+      - name: Checkout repository
+        if: steps.creds.outputs.configured == 'true'
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        if: steps.creds.outputs.configured == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        if: steps.creds.outputs.configured == 'true'
+        run: npm ci
+
+      - name: Typecheck
+        if: steps.creds.outputs.configured == 'true'
+        run: npm run typecheck
+
+      - name: Test
+        if: steps.creds.outputs.configured == 'true'
+        run: npm test
+
+      - name: Build
+        if: steps.creds.outputs.configured == 'true'
+        run: npm run build
+
+      - name: Run live drift sweep
+        id: sweep
+        if: steps.creds.outputs.configured == 'true'
+        env:
+          BNI_USERNAME: ${{ secrets.BNI_USERNAME }}
+          BNI_PASSWORD: ${{ secrets.BNI_PASSWORD }}
+          PROBE_VALIDATION_ERRORS: ${{ github.event_name != 'workflow_dispatch' || inputs.probe_validation_errors }}
+        run: |
+          args=(--json live-drift-report.json)
+          if [ "$PROBE_VALIDATION_ERRORS" = "true" ]; then
+            args+=(--probe-validation-errors)
+          fi
+
+          set +e
+          node scripts/verify-live.mjs "${args[@]}"
+          exit_code=$?
+          set -e
+
+          echo "exit_code=${exit_code}" >> "$GITHUB_OUTPUT"
+          exit 0
+
+      - name: Write step summary
+        if: steps.creds.outputs.configured == 'true'
+        env:
+          SWEEP_EXIT_CODE: ${{ steps.sweep.outputs.exit_code }}
+        run: |
+          node <<'EOF'
+          const fs = require('node:fs');
+
+          const summaryPath = process.env.GITHUB_STEP_SUMMARY;
+          const exitCode = process.env.SWEEP_EXIT_CODE || '1';
+          const reportPath = 'live-drift-report.json';
+
+          const escapeCell = (value) =>
+            String(value ?? '')
+              .replace(/\|/g, '\\|')
+              .replace(/\r?\n/g, ' ')
+              .trim();
+
+          const formatHttpOrEndpoint = (entry) => {
+            const parts = [];
+            if (entry.httpStatus !== undefined && entry.httpStatus !== null) {
+              parts.push(`HTTP ${entry.httpStatus}`);
+            }
+            if (entry.endpoint) {
+              parts.push(`\`${escapeCell(entry.endpoint)}\``);
+            }
+            if (entry.code) {
+              parts.push(`\`${escapeCell(entry.code)}\``);
+            }
+            return parts.length > 0 ? parts.join(' ') : '—';
+          };
+
+          const formatIssues = (entry) => {
+            if (Array.isArray(entry.issues) && entry.issues.length > 0) {
+              const shown = entry.issues.slice(0, 5).map((issue) => {
+                const p = issue?.path ? String(issue.path) : '(root)';
+                const m = issue?.message ? String(issue.message) : String(issue?.code ?? 'invalid');
+                return `\`${escapeCell(p)}\`: ${escapeCell(m)}`;
+              });
+              const extra = entry.issues.length > 5 ? ` (+${entry.issues.length - 5} more)` : '';
+              return shown.join('; ') + extra;
+            }
+            if (Array.isArray(entry.apiErrors) && entry.apiErrors.length > 0) {
+              const codes = entry.apiErrors.map((e) => escapeCell(e?.errorCode ?? 'UNKNOWN'));
+              return `apiErrors: ${codes.join(', ')}`;
+            }
+            return '—';
+          };
+
+          const lines = [];
+          lines.push('## Live Drift Sweep Summary');
+          lines.push('');
+
+          let report = null;
+          if (fs.existsSync(reportPath)) {
+            try {
+              report = JSON.parse(fs.readFileSync(reportPath, 'utf8'));
+            } catch {
+              report = null;
+            }
+          }
+
+          if (!report) {
+            lines.push(`- **Status:** Failed (exit code \`${exitCode}\`)`);
+            lines.push('- **Report:** `live-drift-report.json` was not generated (early fatal error such as authentication or network failure; see job logs).');
+          } else {
+            const totals = report.totals ?? { total: 0, passed: 0, skipped: 0, failed: 0 };
+            const configured = Array.isArray(report.configuredPortals) ? report.configuredPortals : [];
+            const overrides = new Set(Array.isArray(report.envOverridePortals) ? report.envOverridePortals : []);
+            const autoDiscovered = configured.filter((portal) => !overrides.has(portal));
+            const failures = Array.isArray(report.results)
+              ? report.results.filter((entry) => entry && entry.status === 'fail')
+              : [];
+
+            lines.push(`- **Status:** ${exitCode === '0' ? 'Passed' : `Failed (exit code \`${exitCode}\`)`}`);
+            lines.push(`- **Totals:** ${totals.total} total — ${totals.passed} passed, ${totals.skipped} skipped, ${totals.failed} failed`);
+            lines.push(`- **Auto-discovered portals:** ${autoDiscovered.length > 0 ? autoDiscovered.map((p) => `\`${p}\``).join(', ') : 'none'}`);
+            lines.push(`- **Validation error probes:** ${report.probeValidationErrors ? 'enabled' : 'disabled'}`);
+
+            if (failures.length > 0) {
+              lines.push('');
+              lines.push('### Failing checks');
+              lines.push('');
+              lines.push('| Section | Check | Error | HTTP / Endpoint | Issues |');
+              lines.push('| --- | --- | --- | --- | --- |');
+              for (const entry of failures.slice(0, 50)) {
+                lines.push(
+                  `| \`${escapeCell(entry.section)}\` | \`${escapeCell(entry.name)}\` | \`${escapeCell(entry.errorType ?? 'Error')}\` | ${formatHttpOrEndpoint(entry)} | ${formatIssues(entry)} |`
+                );
+              }
+              if (failures.length > 50) {
+                lines.push('');
+                lines.push(`_Showing 50 of ${failures.length} failures. Inspect the uploaded \`live-drift-report\` artifact for the full report._`);
+              }
+            }
+          }
+
+          lines.push('');
+          fs.appendFileSync(summaryPath, lines.join('\n'), 'utf8');
+          EOF
+
+      - name: Upload live drift report artifact
+        if: always() && steps.creds.outputs.configured == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: live-drift-report
+          path: live-drift-report.json
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Manage drift tracking issue
+        if: steps.creds.outputs.configured == 'true' && (github.event_name != 'workflow_dispatch' || inputs.manage_issue)
+        uses: actions/github-script@v7
+        env:
+          SWEEP_EXIT_CODE: ${{ steps.sweep.outputs.exit_code }}
+        with:
+          script: |
+            const fs = require('node:fs');
+
+            const ISSUE_TITLE = '[Drift] BNI Connect live compatibility sweep failed';
+            const LABEL_NAME = 'drift';
+            const { owner, repo } = context.repo;
+            const exitCode = process.env.SWEEP_EXIT_CODE || '1';
+            const runUrl = `https://github.com/${owner}/${repo}/actions/runs/${context.runId}`;
+            const sha = context.sha || '';
+            const shortSha = sha ? sha.slice(0, 7) : 'unknown';
+
+            const escapeCell = (value) =>
+              String(value ?? '')
+                .replace(/\|/g, '\\|')
+                .replace(/\r?\n/g, ' ')
+                .trim();
+
+            const formatHttpOrEndpoint = (entry) => {
+              const parts = [];
+              if (entry.httpStatus !== undefined && entry.httpStatus !== null) {
+                parts.push(`HTTP ${entry.httpStatus}`);
+              }
+              if (entry.endpoint) {
+                parts.push(`\`${escapeCell(entry.endpoint)}\``);
+              }
+              if (entry.code) {
+                parts.push(`\`${escapeCell(entry.code)}\``);
+              }
+              return parts.length > 0 ? parts.join(' ') : '—';
+            };
+
+            const formatIssues = (entry) => {
+              if (Array.isArray(entry.issues) && entry.issues.length > 0) {
+                const shown = entry.issues.slice(0, 5).map((issue) => {
+                  const p = issue?.path ? String(issue.path) : '(root)';
+                  const m = issue?.message ? String(issue.message) : String(issue?.code ?? 'invalid');
+                  return `\`${escapeCell(p)}\`: ${escapeCell(m)}`;
+                });
+                const extra = entry.issues.length > 5 ? ` (+${entry.issues.length - 5} more)` : '';
+                return shown.join('; ') + extra;
+              }
+              if (Array.isArray(entry.apiErrors) && entry.apiErrors.length > 0) {
+                const codes = entry.apiErrors.map((e) => escapeCell(e?.errorCode ?? 'UNKNOWN'));
+                return `apiErrors: ${codes.join(', ')}`;
+              }
+              return '—';
+            };
+
+            let report = null;
+            if (fs.existsSync('live-drift-report.json')) {
+              try {
+                report = JSON.parse(fs.readFileSync('live-drift-report.json', 'utf8'));
+              } catch {
+                report = null;
+              }
+            }
+
+            try {
+              await github.rest.issues.createLabel({
+                owner,
+                repo,
+                name: LABEL_NAME,
+                color: 'd93f0b',
+                description: 'Live BNI Connect compatibility or schema drift detected',
+              });
+            } catch (err) {
+              if (err?.status !== 422) throw err;
+            }
+
+            const openIssues = await github.paginate(github.rest.issues.listForRepo, {
+              owner,
+              repo,
+              state: 'open',
+              per_page: 100,
+            });
+            const existingIssue = openIssues.find(
+              (issue) => !issue.pull_request && issue.title === ISSUE_TITLE
+            );
+
+            if (exitCode !== '0') {
+              const lines = [
+                'The scheduled/manual live BNI Connect compatibility sweep detected one or more failures.',
+                '',
+                `- **Workflow run:** ${runUrl}`,
+                `- **Commit:** \`${shortSha}\` (${sha || 'unknown'})`,
+              ];
+
+              if (!report) {
+                lines.push(`- **Exit code:** \`${exitCode}\``);
+                lines.push('- **Details:** `live-drift-report.json` was not written (likely an early authentication or network failure). Check the workflow logs.');
+              } else {
+                const totals = report.totals ?? { total: 0, passed: 0, skipped: 0, failed: 0 };
+                const configured = Array.isArray(report.configuredPortals) ? report.configuredPortals : [];
+                const overrides = new Set(Array.isArray(report.envOverridePortals) ? report.envOverridePortals : []);
+                const autoDiscovered = configured.filter((portal) => !overrides.has(portal));
+                const failures = Array.isArray(report.results)
+                  ? report.results.filter((entry) => entry && entry.status === 'fail')
+                  : [];
+
+                lines.push(`- **Totals:** ${totals.total} total — ${totals.passed} passed, ${totals.skipped} skipped, ${totals.failed} failed`);
+                lines.push(`- **Auto-discovered portals:** ${autoDiscovered.length > 0 ? autoDiscovered.map((p) => `\`${p}\``).join(', ') : 'none'}`);
+
+                if (failures.length > 0) {
+                  lines.push('');
+                  lines.push('| Section | Check | Error | HTTP / Endpoint | Issues |');
+                  lines.push('| --- | --- | --- | --- | --- |');
+                  for (const entry of failures.slice(0, 50)) {
+                    lines.push(
+                      `| \`${escapeCell(entry.section)}\` | \`${escapeCell(entry.name)}\` | \`${escapeCell(entry.errorType ?? 'Error')}\` | ${formatHttpOrEndpoint(entry)} | ${formatIssues(entry)} |`
+                    );
+                  }
+                  if (failures.length > 50) {
+                    lines.push('');
+                    lines.push(`_Showing 50 of ${failures.length} failures. See the \`live-drift-report\` artifact on the workflow run for the full PII-free JSON report._`);
+                  }
+                }
+              }
+
+              const body = lines.join('\n');
+              if (existingIssue) {
+                await github.rest.issues.createComment({
+                  owner,
+                  repo,
+                  issue_number: existingIssue.number,
+                  body,
+                });
+              } else {
+                await github.rest.issues.create({
+                  owner,
+                  repo,
+                  title: ISSUE_TITLE,
+                  body,
+                  labels: [LABEL_NAME],
+                });
+              }
+            } else if (existingIssue) {
+              const totals = report?.totals;
+              const totalsText = totals
+                ? `${totals.total} total — ${totals.passed} passed, ${totals.skipped} skipped, ${totals.failed} failed`
+                : '0 failures';
+              const body = [
+                'The latest live BNI Connect compatibility sweep recovered with **0 failures**.',
+                '',
+                `- **Totals:** ${totalsText}`,
+                `- **Workflow run:** ${runUrl}`,
+                `- **Commit:** \`${shortSha}\` (${sha || 'unknown'})`,
+                '',
+                'Closing this drift issue automatically.',
+              ].join('\n');
+
+              await github.rest.issues.createComment({
+                owner,
+                repo,
+                issue_number: existingIssue.number,
+                body,
+              });
+              await github.rest.issues.update({
+                owner,
+                repo,
+                issue_number: existingIssue.number,
+                state: 'closed',
+                state_reason: 'completed',
+              });
+            }
+
+      - name: Fail job if live drift sweep failed
+        if: steps.creds.outputs.configured == 'true' && steps.sweep.outputs.exit_code != '0'
+        env:
+          SWEEP_EXIT_CODE: ${{ steps.sweep.outputs.exit_code }}
+        run: exit "${SWEEP_EXIT_CODE:-1}"
