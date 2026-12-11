@@ -1,0 +1,22 @@
+node_modules/
+dist/
+coverage/
+.DS_Store
+
+# Secrets
+.env
+.env.*
+.env*
+!.env.example
+
+# Raw captures of signed-in BNI Connect sessions hold members' personal
+# details and session tokens. They stay on the machine that made them.
+captures/
+*.har
+
+# Local SDK configuration and session files
+*.local
+
+# Temporary files
+*.tmp
+*.swp
