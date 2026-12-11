@@ -462,3 +462,180 @@ describe('referral tracking validation', () => {
     await expect(response).rejects.not.toThrow('Jane Private Example');
   });
 });
+
+describe('personal member-module reports', () => {
+  const memberParams = { membershipId: 'fixture-member', startDate: '01/01/2026', endDate: '03/31/2026' };
+
+  const referralsGivenHeaders = [
+    'Date', 'To', 'Referral', 'Inside/Outside', 'Status', 'Phone Number',
+    'Email', 'Comments', 'Referral Temp', 'Tracking Sheet Status', 'PALMS Status',
+  ];
+  const tyfcbGivenHeaders = [
+    'Date', 'Thank you to', 'Amount', 'New/Repeat Business',
+    'Tier 1 (inside) referral, Tier 2 (outside) referral, Tier 3+ referral', 'Comments', 'PALMS Status',
+  ];
+  const oneToOneHeaders = ['Date', 'Met with', 'Initiated by', 'Location', 'Topics', 'PALMS Status'];
+  const ceuHeaders = ['Date', 'Course Title', 'Credits per Course', 'Qty Earned', 'Total Credits Earned', 'PALMS Status'];
+  const trackingSheetHeaders = [
+    'Date', 'Referral Name', 'Referral Phone', 'Referral Email', 'Referred By',
+    'Referrer Notes', 'Last Updated', 'Status', 'TYFCB', 'Comments',
+  ];
+
+  it('parses Referrals Given with headers, export/sort helpers, and query parameters', async () => {
+    const { reports, reportHtml, fetch, request } = setup();
+    const sortHref = '/web/secure/WebReport?orderby=Date&direction=ASC';
+    const exportHref = '/web/secure/WebReport?ReportType=XLS';
+    reportHtml(
+      `<a href="${exportHref}">Export</a><a href="${sortHref}">Date</a>` +
+      table('__bookmark_1', referralsGivenHeaders, [
+        '01/15/2026', 'Fixture Recipient', 'Fixture Lead', 'Inside', 'Given',
+        '555-0100', 'lead@example.test', 'Warm intro', '5', 'Contacted', 'Approved',
+      ]),
+    );
+    fetch.mockResolvedValueOnce(new Response('<p>Sorted Referrals</p>'));
+
+    const result = await reports.getReferralsGivenReport({
+      ...memberParams,
+      chapterId: 'fixture-chapter',
+      ignoreReportHeadingLocation: true,
+    });
+    expect(request(0).url.pathname).toBe(secure + 'reportsChapterMemberModuleReferralsGiven');
+    expect(Object.fromEntries(request(0).url.searchParams)).toEqual({
+      IdMembership: 'fixture-member',
+      startDate: '01/01/2026',
+      endDate: '03/31/2026',
+      __heading_chapter: 'fixture-chapter',
+      ignoreReportHeadingLocation: 'true',
+    });
+    expect(result.rows).toEqual([{
+      date: '01/15/2026',
+      to: 'Fixture Recipient',
+      referral: 'Fixture Lead',
+      insideOutside: 'Inside',
+      status: 'Given',
+      phoneNumber: '555-0100',
+      email: 'lead@example.test',
+      comments: 'Warm intro',
+      referralTemp: '5',
+      trackingSheetStatus: 'Contacted',
+      palmsStatus: 'Approved',
+    }]);
+    expect(result.exportLinks.export).toContain('reportId=reportsChapterMemberModuleReferralsGiven');
+    expect(result.sortLinks).toHaveLength(1);
+    await expect(result.sortBy('Date')).resolves.toBe('<p>Sorted Referrals</p>');
+    await expect(result.sortBy('MissingColumn')).rejects.toBeInstanceOf(BniSchemaValidationError);
+  });
+
+  it('parses TYFCB Given and skips BIRT spanned total footer rows', async () => {
+    const { reports, reportHtml, request } = setup();
+    const html = `<table id="report_main1">
+      ${tr('th', tyfcbGivenHeaders)}
+      ${tr('td', ['02/01/2026', 'Fixture Partner', '$1,250.00', 'New', 'Tier 1', 'Closed project', 'Approved'])}
+      <tr><td colspan="2">Total</td><td>$1,250.00</td><td colspan="4"></td></tr>
+    </table>`;
+    reportHtml(html);
+
+    const result = await reports.getTyfcbGivenReport(memberParams);
+    expect(request(0).url.pathname).toBe(secure + 'reportsChapterMemberModuleTyfcbGiven');
+    expect(Object.fromEntries(request(0).url.searchParams)).toEqual({
+      IdMembership: 'fixture-member',
+      startDate: '01/01/2026',
+      endDate: '03/31/2026',
+      __heading_country: '-1',
+      __heading_region: '-1',
+      __heading_chapter: '-1',
+    });
+    expect(result.rows).toEqual([{
+      date: '02/01/2026',
+      thankYouTo: 'Fixture Partner',
+      amount: '$1,250.00',
+      businessType: 'New',
+      referralTier: 'Tier 1',
+      comments: 'Closed project',
+      palmsStatus: 'Approved',
+    }]);
+  });
+
+  it('parses One-to-One, CEU, Referral Tracking Sheet, and Personal Meeting Activity Sheet reports', async () => {
+    const { reports, reportHtml, request } = setup();
+    reportHtml(table('one_to_one', oneToOneHeaders, [
+      '02/10/2026', 'Fixture Peer', 'Fixture Member', 'Coffee Shop', 'GAINS review', 'Approved',
+    ]));
+    reportHtml(table('ceu_table', ceuHeaders, [
+      '02/12/2026', 'Fixture Podcast', '1', '2', '2', 'Approved',
+    ]));
+    reportHtml(table('tracking_table', trackingSheetHeaders, [
+      '02/14/2026', 'Fixture Prospect', '555-0199', 'prospect@example.test',
+      'Fixture Referrer', 'Call Tuesday', '02/15/2026', 'Got the Business', '$500.00', 'Completed',
+    ]));
+    reportHtml(table('activity_sheet', ['With'], ['Fixture Peer']));
+
+    const oneToOne = await reports.getOneToOneReport({ ...memberParams, chapterId: 'fixture-chapter' });
+    expect(oneToOne.rows).toEqual([{
+      date: '02/10/2026', metWith: 'Fixture Peer', initiatedBy: 'Fixture Member',
+      location: 'Coffee Shop', topics: 'GAINS review', palmsStatus: 'Approved',
+    }]);
+    expect(request(0).url.pathname).toBe(secure + 'reportsChapterMemberModuleOneToOne');
+
+    const ceu = await reports.getCeuReport(memberParams);
+    expect(ceu.rows).toEqual([{
+      date: '02/12/2026', courseTitle: 'Fixture Podcast', creditsPerCourse: '1',
+      qtyEarned: '2', totalCreditsEarned: '2', palmsStatus: 'Approved',
+    }]);
+    expect(request(2).url.pathname).toBe(secure + 'reportsChapterMemberModuleCeu');
+
+    const tracking = await reports.getReferralTrackingSheetReport({
+      ...memberParams, countryId: 'fixture-country', regionId: 'fixture-region', chapterId: 'fixture-chapter',
+    });
+    expect(tracking.rows).toEqual([{
+      date: '02/14/2026', referralName: 'Fixture Prospect', referralPhone: '555-0199',
+      referralEmail: 'prospect@example.test', referredBy: 'Fixture Referrer',
+      referrerNotes: 'Call Tuesday', lastUpdated: '02/15/2026',
+      status: 'Got the Business', tyfcb: '$500.00', comments: 'Completed',
+    }]);
+    expect(Object.fromEntries(request(4).url.searchParams)).toEqual({
+      IdMembership: 'fixture-member',
+      startDate: '01/01/2026',
+      endDate: '03/31/2026',
+      __heading_country: 'fixture-country',
+      __heading_region: 'fixture-region',
+      __heading_chapter: 'fixture-chapter',
+    });
+
+    const activity = await reports.getPersonalMeetingActivitySheetReport(memberParams);
+    expect(request(6).url.pathname).toBe(secure + 'reportsChapterMemberModulePersonalMeetingActivitySheet');
+    expect(Object.fromEntries(request(6).url.searchParams)).toEqual({
+      IdMembership: 'fixture-member',
+      startDate: '01/01/2026',
+      endDate: '03/31/2026',
+      layoutType: 'table',
+      __show_export: 'Y',
+    });
+    expect(activity.tables).toEqual([{ id: 'activity_sheet', headers: ['With'], rows: [['Fixture Peer']] }]);
+    expect(activity.sortLinks).toEqual([]);
+  });
+
+  it('returns rows: [] cleanly for empty personal reports without failing', async () => {
+    const { reports, reportHtml } = setup();
+    reportHtml(table('empty_direct', oneToOneHeaders));
+    reportHtml(`<table id="empty_notice">${tr('th', ceuHeaders)}<tr><td colspan="6">No records found</td></tr></table>`);
+
+    await expect(reports.getOneToOneReport(memberParams)).resolves.toMatchObject({ rows: [] });
+    await expect(reports.getCeuReport(memberParams)).resolves.toMatchObject({ rows: [] });
+  });
+
+  it('enforces strict header checks and supports lenient header remapping on personal reports', async () => {
+    const { reports: strictReports, reportHtml: strictHtml } = setup({ strictValidation: true });
+    strictHtml(table('drifted', ['Jane Private Example', ...oneToOneHeaders.slice(1)]));
+    const failed = strictReports.getOneToOneReport(memberParams);
+    await expect(failed).rejects.toBeInstanceOf(BniSchemaValidationError);
+    await expect(failed).rejects.not.toThrow('Jane Private Example');
+
+    const { reports: lenientReports, reportHtml: lenientHtml } = setup({ strictValidation: false });
+    const reordered = ['PALMS Status', 'Date', 'Met with', 'Initiated by', 'Location', 'Topics'];
+    lenientHtml(table('reordered', reordered, ['Approved', '03/01/2026', 'Fixture Peer', 'Fixture Member', 'Office', 'Referrals']));
+    await expect(lenientReports.getOneToOneReport(memberParams)).resolves.toMatchObject({
+      rows: [{ date: '03/01/2026', metWith: 'Fixture Peer', palmsStatus: 'Approved' }],
+    });
+  });
+});

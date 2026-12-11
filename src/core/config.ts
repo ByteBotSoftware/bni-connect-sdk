@@ -27,6 +27,8 @@ export interface BniClientOptions {
   cookieJar?: CookieJar;
   fetch?: typeof globalThis.fetch;
   clientCredentials?: ClientCredentialsConfig;
+  /** Defaults to true. Discovers portal OAuth client credentials from public BNI Connect SPA bundles when not explicitly configured. */
+  autoDiscoverClientCredentials?: boolean;
   onSessionChange?: (session: StoredSession | undefined, portal: BniPortal) => void | Promise<void>;
 }
 
@@ -43,19 +45,31 @@ export function resolveConfig(options: BniClientOptions) {
     timeoutMs: options.timeoutMs ?? 10_000,
     allowWrites: options.allowWrites ?? false,
     strictValidation: options.strictValidation ?? true,
+    autoDiscoverClientCredentials: options.autoDiscoverClientCredentials ?? true,
     fetch: options.fetch ?? globalThis.fetch,
   };
+}
+
+export function resolveConfiguredCredentials(
+  portal: BniPortal,
+  credentials: ClientCredentialsConfig | undefined,
+): ClientCredentials | undefined {
+  const prefix = `BNI_${portal.toUpperCase()}`;
+  const clientId = credentials?.[portal]?.clientId ?? process.env[`${prefix}_CLIENT_ID`];
+  const clientSecret = credentials?.[portal]?.clientSecret ?? process.env[`${prefix}_CLIENT_SECRET`];
+  if (!clientId || !clientSecret) {
+    return undefined;
+  }
+  return { clientId, clientSecret };
 }
 
 export function resolveCredentials(
   portal: BniPortal,
   credentials: ClientCredentialsConfig | undefined,
 ): ClientCredentials {
-  const prefix = `BNI_${portal.toUpperCase()}`;
-  const clientId = credentials?.[portal]?.clientId ?? process.env[`${prefix}_CLIENT_ID`];
-  const clientSecret = credentials?.[portal]?.clientSecret ?? process.env[`${prefix}_CLIENT_SECRET`];
-  if (!clientId || !clientSecret) {
+  const configured = resolveConfiguredCredentials(portal, credentials);
+  if (!configured) {
     throw new BniAuthError('missing_client_credentials', portal);
   }
-  return { clientId, clientSecret };
+  return configured;
 }

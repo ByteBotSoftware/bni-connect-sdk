@@ -2,7 +2,7 @@ import type { ApiTransport } from '../core/api-transport.js';
 import type { ApiEnvelope } from './members.js';
 import { advancedSearchSchema, crossChapterSearchSchema } from '../schemas/search.js';
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface AdvancedSearchPayload {
   search_keywords?: string;
   search_tags?: string;
@@ -20,12 +20,12 @@ export interface AdvancedSearchPayload {
   per_page: number;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface AdvancedSearchOptions {
   clientIp?: string;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface SearchResultItem {
   first_name: string;
   last_name: string;
@@ -33,21 +33,21 @@ export interface SearchResultItem {
   company_name: string;
   category: string;
   city: string;
-  profile_image_id: string;
+  profile_image_id?: string | null;
   user_id: number;
   connected: boolean;
   speciality: string;
-  requested_speciality: string;
+  requested_speciality?: string | null;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export type AdvancedSearchPage = ApiEnvelope<{
   search_results: SearchResultItem[];
   total_results: number;
   total_pages: number;
 }>;
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface CrossChapterSearchRequest {
   company: string;
   firstName: string;
@@ -57,7 +57,7 @@ export interface CrossChapterSearchRequest {
   pageSize: number;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface CrossChapterResultItem {
   idUser: number;
   firstName: string;
@@ -67,7 +67,7 @@ export interface CrossChapterResultItem {
   secondaryCategory?: string;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface CrossChapterSearchContent {
   results: CrossChapterResultItem[];
 }
@@ -75,7 +75,7 @@ export interface CrossChapterSearchContent {
 export class SearchModule {
   constructor(private readonly api: ApiTransport) {}
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   searchMembersAdvanced(payload: AdvancedSearchPayload, options?: AdvancedSearchOptions): Promise<AdvancedSearchPage> {
     return this.api.post('/connect-search-api/search/member/advanced', {
       schema: advancedSearchSchema,
@@ -85,7 +85,7 @@ export class SearchModule {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   searchCrossChapter(payload: CrossChapterSearchRequest): Promise<ApiEnvelope<CrossChapterSearchContent>> {
     return this.api.post('/member-api/cross-chapter-search', { schema: crossChapterSearchSchema, body: payload, isWrite: false });
   }

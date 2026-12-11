@@ -39,6 +39,7 @@ function storedSession(label: string, expiresAt = new Date(now + 1000).toISOStri
 }
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   vi.unstubAllEnvs();
 });
@@ -148,11 +149,11 @@ describe('AuthManager', () => {
     expect(fetch).toHaveBeenCalledTimes(2);
   });
 
-  it('requires OAuth client credentials before sending a request', async () => {
+  it('requires OAuth client credentials before sending a request when auto-discovery is disabled', async () => {
     vi.stubEnv('BNI_IDENTITY_CLIENT_ID', undefined);
     vi.stubEnv('BNI_IDENTITY_CLIENT_SECRET', undefined);
     const fetch = vi.fn<typeof globalThis.fetch>();
-    await expect(new AuthManager({ fetch }).loginWithPassword(login)).rejects.toMatchObject({
+    await expect(new AuthManager({ fetch, autoDiscoverClientCredentials: false }).loginWithPassword(login)).rejects.toMatchObject({
       name: 'BniAuthError',
       code: 'missing_client_credentials',
     });
@@ -263,5 +264,232 @@ describe('AuthManager', () => {
     expect(await store.get()).toBeUndefined();
     expect(await store.get('visitor')).toBeUndefined();
     expect(auth.cookieJar.getCookieHeader()).toBe('');
+  });
+
+  describe('portal credential auto-discovery', () => {
+    const connectBasic = Buffer.from('fixture-connect-id:fixture-connect-secret', 'utf8').toString('base64');
+    const corporateBasic = Buffer.from('fixture-corp-id:fixture-corp-secret', 'utf8').toString('base64');
+    const identityHtml = '<!doctype html><html><body><script src="runtime.123.js"></script><script src="main.fixture123.js" type="module"></script></body></html>';
+    const identityBundle = `const h={Authorization:"Basic "+(isCorp?"${corporateBasic}":"${connectBasic}")};`;
+
+    it.each([
+      {
+        concept: 'CONNECT' as const,
+        expectedOrigin: 'https://www.bniconnectglobal.com',
+        expectedClientId: 'fixture-connect-id',
+        expectedBasic: connectBasic,
+      },
+      {
+        concept: 'CORPORATE' as const,
+        expectedOrigin: 'https://cc.bniconnectglobal.com',
+        expectedClientId: 'fixture-corp-id',
+        expectedBasic: corporateBasic,
+      },
+    ])('auto-discovers identity credentials for $concept and never persists them in the token store', async ({
+      concept,
+      expectedOrigin,
+      expectedClientId,
+      expectedBasic,
+    }) => {
+      vi.stubEnv('BNI_IDENTITY_CLIENT_ID', undefined);
+      vi.stubEnv('BNI_IDENTITY_CLIENT_SECRET', undefined);
+      const store = new MemoryTokenStore();
+      const fetch = vi.fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(new Response(identityHtml, { status: 200 }))
+        .mockResolvedValueOnce(new Response(identityBundle, { status: 200 }))
+        .mockResolvedValueOnce(exchangeResponse('discovered'));
+
+      const auth = new AuthManager({ concept, tokenStore: store, fetch });
+      const session = await auth.loginWithPassword({ ...login, bridgeLegacySession: false });
+
+      expect(session.accessToken).toBe('fixture-access-discovered');
+      expect(String(fetch.mock.calls[0]?.[0])).toBe(`${expectedOrigin}/login/`);
+      expect(String(fetch.mock.calls[1]?.[0])).toBe(`${expectedOrigin}/login/main.fixture123.js`);
+      const [authUrl, authInit] = fetch.mock.calls[2]!;
+      expect(String(authUrl)).toBe('https://api.bniconnectglobal.com/auth-api/authenticate');
+      expect(new Headers(authInit?.headers).get('Authorization')).toBe(`Basic ${expectedBasic}`);
+      expect(JSON.parse(String(authInit?.body)).client_id).toBe(expectedClientId);
+
+      const saved = JSON.stringify(await store.get('identity'));
+      expect(saved).not.toContain('fixture-connect-secret');
+      expect(saved).not.toContain('fixture-corp-secret');
+      expect(saved).not.toContain(expectedClientId);
+    });
+
+    it.each([
+      { portal: 'visitor' as const, concept: 'CONNECT' as const, path: '/web/visitors/', clientId: 'VISITOR_PORTAL', secret: 'fixture-vis-sec-1' },
+      { portal: 'groups' as const, concept: 'CONNECT' as const, path: '/web/groups/', clientId: 'GROUPS_PORTAL', secret: 'fixture-grp-sec-2' },
+      { portal: 'connections' as const, concept: 'CONNECT' as const, path: '/web/connections/', clientId: 'CONNECTION_PORTAL', secret: 'fixture-con-sec-3' },
+      { portal: 'testimonials' as const, concept: 'CONNECT' as const, path: '/web/testimonials/', clientId: 'TESTIMONIAL_PORTAL', secret: 'fixture-tst-sec-4' },
+      { portal: 'visitor' as const, concept: 'CORPORATE' as const, path: '/web/visitors/', clientId: 'CC_VISITOR_PORTAL', secret: 'fixture-ccv-sec-5' },
+      { portal: 'groups' as const, concept: 'CORPORATE' as const, path: '/web/groups/', clientId: 'CC_GROUPS_PORTAL', secret: 'fixture-ccg-sec-6' },
+      { portal: 'connections' as const, concept: 'CORPORATE' as const, path: '/web/connections/', clientId: 'CC_CONNECTION_PORTAL', secret: 'fixture-ccc-sec-7' },
+      { portal: 'testimonials' as const, concept: 'CORPORATE' as const, path: '/web/testimonials/', clientId: 'CC_TESTIMONIAL_PORTAL', secret: 'fixture-cct-sec-8' },
+    ])('auto-discovers $portal credentials for $concept', async ({ portal, concept, path, clientId, secret }) => {
+      vi.stubEnv(`BNI_${portal.toUpperCase()}_CLIENT_ID`, undefined);
+      vi.stubEnv(`BNI_${portal.toUpperCase()}_CLIENT_SECRET`, undefined);
+      const origin = concept === 'CORPORATE' ? 'https://cc.bniconnectglobal.com' : 'https://www.bniconnectglobal.com';
+      const fetch = vi.fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(new Response(`<html><script src="main.${portal}.js"></script></html>`, { status: 200 }))
+        .mockResolvedValueOnce(new Response(`const cfg={clientId:"${clientId}",clientSecret:"${secret}"};`, { status: 200 }))
+        .mockResolvedValueOnce(exchangeResponse(portal));
+
+      const auth = new AuthManager({ concept, fetch });
+      await auth.authenticateWithMasterToken('fixture-master', portal);
+
+      expect(String(fetch.mock.calls[0]?.[0])).toBe(`${origin}${path}`);
+      expect(String(fetch.mock.calls[1]?.[0])).toBe(`${origin}${path}main.${portal}.js`);
+      const expectedBasic = Buffer.from(`${clientId}:${secret}`, 'utf8').toString('base64');
+      expect(new Headers(fetch.mock.calls[2]?.[1]?.headers).get('Authorization')).toBe(`Basic ${expectedBasic}`);
+    });
+
+    it('caches discovered credentials and deduplicates concurrent discovery calls', async () => {
+      vi.stubEnv('BNI_VISITOR_CLIENT_ID', undefined);
+      vi.stubEnv('BNI_VISITOR_CLIENT_SECRET', undefined);
+
+      let releaseHtml!: (res: Response) => void;
+      const htmlPromise = new Promise<Response>(resolve => { releaseHtml = resolve; });
+      const fetch = vi.fn<typeof globalThis.fetch>().mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === 'https://www.bniconnectglobal.com/web/visitors/') return htmlPromise;
+        if (url === 'https://www.bniconnectglobal.com/web/visitors/main.cached.js') {
+          return new Response('const cfg={id:"VISITOR_PORTAL",sec:"fixture-cached-secret"};', { status: 200 });
+        }
+        if (url === 'https://api.bniconnectglobal.com/auth-api/authenticate-token') {
+          return exchangeResponse('visitor');
+        }
+        if (url === 'https://api.bniconnectglobal.com/auth-api/refresh-token') {
+          return exchangeResponse('visitor-refreshed');
+        }
+        throw new Error(`Unexpected URL: ${url}`);
+      });
+
+      const auth = new AuthManager({ fetch });
+      const first = auth.authenticateWithMasterToken('fixture-master-1', 'visitor');
+      const second = auth.authenticateWithMasterToken('fixture-master-2', 'visitor');
+
+      releaseHtml(new Response('<script src="main.cached.js"></script>', { status: 200 }));
+      await Promise.all([first, second]);
+
+      // Subsequent refresh should reuse the cached credentials without any additional SPA fetches.
+      await auth.refresh('visitor');
+
+      const htmlCalls = fetch.mock.calls.filter(([u]) => String(u) === 'https://www.bniconnectglobal.com/web/visitors/');
+      const jsCalls = fetch.mock.calls.filter(([u]) => String(u) === 'https://www.bniconnectglobal.com/web/visitors/main.cached.js');
+      expect(htmlCalls).toHaveLength(1);
+      expect(jsCalls).toHaveLength(1);
+    });
+
+    it.each([
+      {
+        label: 'non-200 HTML response',
+        setup: (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) => {
+          fetch.mockResolvedValueOnce(new Response('nope', { status: 503 }));
+        },
+      },
+      {
+        label: 'missing main script tag',
+        setup: (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) => {
+          fetch.mockResolvedValueOnce(new Response('<html><script src="polyfills.abc.js"></script></html>', { status: 200 }));
+        },
+      },
+      {
+        label: 'non-200 JS bundle response',
+        setup: (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) => {
+          fetch
+            .mockResolvedValueOnce(new Response(identityHtml, { status: 200 }))
+            .mockResolvedValueOnce(new Response('missing', { status: 404 }));
+        },
+      },
+      {
+        label: 'regex miss in JS bundle',
+        setup: (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) => {
+          fetch
+            .mockResolvedValueOnce(new Response(identityHtml, { status: 200 }))
+            .mockResolvedValueOnce(new Response('console.log("fixture-unrelated-bundle");', { status: 200 }));
+        },
+      },
+      {
+        label: 'network failure',
+        setup: (fetch: ReturnType<typeof vi.fn<typeof globalThis.fetch>>) => {
+          fetch.mockRejectedValueOnce(new Error('fixture network failure'));
+        },
+      },
+    ])('falls back to missing_client_credentials on $label without leaking secrets', async ({ setup }) => {
+      vi.stubEnv('BNI_IDENTITY_CLIENT_ID', undefined);
+      vi.stubEnv('BNI_IDENTITY_CLIENT_SECRET', undefined);
+      const fetch = vi.fn<typeof globalThis.fetch>();
+      setup(fetch);
+
+      const auth = new AuthManager({ fetch });
+      const err = await auth.loginWithPassword(login).catch(e => e);
+      expect(err).toBeInstanceOf(BniAuthError);
+      expect(err).toMatchObject({ code: 'missing_client_credentials', portal: 'identity' });
+      expect(String(err.message)).not.toContain('fixture-');
+    });
+  });
+
+  describe('startKeepalive', () => {
+    it('validates intervalMs and throws RangeError for non-positive or non-finite values', () => {
+      const auth = new AuthManager({ clientCredentials: credentials });
+      expect(() => auth.startKeepalive({ intervalMs: 0 })).toThrow(RangeError);
+      expect(() => auth.startKeepalive({ intervalMs: -1000 })).toThrow(RangeError);
+      expect(() => auth.startKeepalive({ intervalMs: Number.NaN })).toThrow(RangeError);
+      expect(() => auth.startKeepalive({ intervalMs: Number.POSITIVE_INFINITY })).toThrow(RangeError);
+    });
+
+    it('periodically refreshes the portal, routes errors to onError, and stops cleanly', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(now);
+      const store = new MemoryTokenStore();
+      await store.set(storedSession('initial'), 'identity');
+
+      const fetch = vi.fn<typeof globalThis.fetch>()
+        .mockResolvedValueOnce(exchangeResponse('tick-1'))
+        .mockResolvedValueOnce(new Response(null, { status: 401 }));
+      const auth = new AuthManager({ clientCredentials: credentials, tokenStore: store, fetch });
+      const onError = vi.fn();
+
+      const handle = auth.startKeepalive({ onError });
+
+      // Default interval is 2 hours.
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000 - 1);
+      expect(fetch).not.toHaveBeenCalled();
+
+      await vi.advanceTimersByTimeAsync(1);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(await store.get('identity')).toMatchObject({ accessToken: 'fixture-access-tick-1' });
+      expect(onError).not.toHaveBeenCalled();
+
+      // Second tick returns 401 -> routed to onError without unhandled rejection.
+      await vi.advanceTimersByTimeAsync(2 * 60 * 60 * 1000);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(onError).toHaveBeenCalledTimes(1);
+      expect(onError.mock.calls[0]?.[0]).toBeInstanceOf(BniAuthError);
+      expect(onError.mock.calls[0]?.[0]).toMatchObject({ code: 'session_expired', portal: 'identity' });
+
+      // stop() is idempotent and prevents further ticks.
+      handle.stop();
+      handle.stop();
+      await vi.advanceTimersByTimeAsync(6 * 60 * 60 * 1000);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(onError).toHaveBeenCalledTimes(1);
+    });
+
+    it('supports custom portal and intervalMs', async () => {
+      vi.useFakeTimers();
+      vi.setSystemTime(now);
+      const store = new MemoryTokenStore();
+      await store.set(storedSession('visitor-initial'), 'visitor');
+
+      const fetch = vi.fn<typeof globalThis.fetch>().mockResolvedValueOnce(exchangeResponse('visitor-tick'));
+      const auth = new AuthManager({ clientCredentials: credentials, tokenStore: store, fetch });
+
+      const handle = auth.startKeepalive({ portal: 'visitor', intervalMs: 60_000 });
+      await vi.advanceTimersByTimeAsync(60_000);
+      expect(fetch).toHaveBeenCalledTimes(1);
+      expect(await store.get('visitor')).toMatchObject({ accessToken: 'fixture-access-visitor-tick' });
+      handle.stop();
+    });
   });
 });

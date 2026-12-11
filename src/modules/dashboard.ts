@@ -21,7 +21,7 @@ import { legacyBuildDetailsSchema, legacyFilterMenuSchema, legacyQuickMenuSchema
 
 const dashboard = '/member-api/v2/dashboard';
 
-/** @wire STATIC */
+/** @wire LIVE */
 export type DashboardTimeframe = 'SIX_MONTHS' | 'TWELVE_MONTHS' | 'LIFETIME';
 
 /** @wire LIVE */
@@ -66,8 +66,8 @@ export interface DashboardFlagsContent {
 /** @wire LIVE */
 export interface GraphPoint {
   year: number;
-  month: number;
-  monthName: string;
+  month?: number;
+  monthName?: string;
   value: number;
 }
 
@@ -299,7 +299,7 @@ export class DashboardModule {
     return this.api.post(`${dashboard}/shortcut-menu`, { schema: shortcutMenuSchema, body: payload, isWrite: false });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getCrossChapterEnabled(slipType: SlipType): Promise<ApiEnvelope<CrossChapterEnabledContent>> {
     return this.api.get(`${dashboard}/cross-chapter-enabled`, { schema: crossChapterEnabledSchema, headers: { 'slip-type': slipType } });
   }
@@ -338,7 +338,7 @@ export class DashboardModule {
     });
   }
 
-  /** @wire STATIC Dashboard home form fields and Bearer header. */
+  /** @wire LIVE Dashboard home form fields and Bearer header. */
   async getFilterMenu(): Promise<DashboardFilterMenuResponse> {
     const token = await this.api.auth.getValidAccessToken();
     return this.legacy.postFormJson('/web/secure/filterMenu', {

@@ -2,6 +2,7 @@ import type { z } from 'zod';
 import type { ApiRequestOptions, ApiTransport } from '../core/api-transport.js';
 import type { BniPortal } from '../core/config.js';
 import { translationsSchema } from '../schemas/dashboard.js';
+import type { MemberCountryItem, MemberLookupItem } from './members.js';
 import { coreProfileSchema, memberCountriesSchema, memberLanguagesSchema } from '../schemas/members.js';
 import {
   visitorChapterDetailSchema,
@@ -270,19 +271,19 @@ export class VisitorsModule {
     return this.write('put', `${signupRegistrationPath}/${encodeURIComponent(id)}`, registration, options);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listTitles(options?: VisitorRequestOptions) {
     return this.get('/core-api/data/titles', visitorOpaqueContentSchema, options);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listLanguages(options?: VisitorRequestOptions) {
-    return this.get<unknown>('/core-api/data/languages', memberLanguagesSchema, options);
+    return this.get<MemberLookupItem[]>('/core-api/data/languages', memberLanguagesSchema, options);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listReferenceCountries(options?: VisitorRequestOptions) {
-    return this.get<unknown>('/core-api/data/countries', memberCountriesSchema, options);
+    return this.get<MemberCountryItem[]>('/core-api/data/countries', memberCountriesSchema, options);
   }
 
   /** @wire LIVE */
@@ -292,14 +293,14 @@ export class VisitorsModule {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getCategories(countryId: VisitorId, locale: string, options?: VisitorRequestOptions) {
     return this.get('/core-api/categories/primarySecondary/countryversion', visitorOpaqueContentSchema, options, {
       query: { countryId, locale },
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listVisitorSubtypes(options?: VisitorRequestOptions) {
     return this.get('/visitor/v1/visitor-subtype', visitorOpaqueContentSchema, options);
   }
@@ -335,7 +336,7 @@ export class VisitorsModule {
     return this.get<VisitorLanguage>(`/core-api/public/languages/${encodeURIComponent(locale)}`, visitorLanguageSchema, options);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getInvitedBy(chapterId: VisitorId, options?: VisitorRequestOptions) {
     return this.get('/visitor/v1/visitor-chapter/invited-by', visitorOpaqueContentSchema, options, {
       query: { chapter_id: chapterId },
@@ -354,7 +355,7 @@ export class VisitorsModule {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getMeetingFormat(chapterId: VisitorId, { month, year, locale }: VisitorMeetingFormatQuery, options?: VisitorRequestOptions) {
     return this.get(
       `/core-api/public/chapters/${encodeURIComponent(chapterId)}/meeting-format`, visitorOpaqueContentSchema, options,
@@ -369,7 +370,7 @@ export class VisitorsModule {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getDisallowedDates(chapterId: VisitorId, options?: VisitorRequestOptions) {
     return this.get<{ disallowedDates: unknown[] }>(
       `/member-api/chapter/${encodeURIComponent(chapterId)}/meetings/disalloweddates`, visitorDisallowedDatesSchema, options,

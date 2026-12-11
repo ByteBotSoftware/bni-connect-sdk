@@ -208,7 +208,8 @@ export const privacySettingsSchema = apiEnvelope(z.looseObject({
   memberShowAddress: z.string(),
   groupNotificationEmailPreference: z.string(),
   emailPreferredCountry: z.number(),
-  memberNotificationEmailAddress: z.string(),
+  emailPreferredCountries: z.array(z.unknown()).optional(),
+  memberNotificationEmailAddress: nullableString,
   memberForwardMailReceive: z.string(),
   memberForwardMailSent: z.string(),
   memberForwardConnectionRequests: z.string(),
@@ -224,21 +225,24 @@ export const privacySettingsSchema = apiEnvelope(z.looseObject({
   memberGdprOptIn: z.string(),
   shareRevenueData: z.string(),
   memberShowAddressPublicSites: z.string(),
-  showMemberInNationalWebsite: z.boolean().nullable(),
+  showMemberInNationalWebsite: z.union([z.string(), z.boolean()]).nullable(),
   memberShowTollFreeNumberVisibility: z.string(),
   memberShowDirectNumberVisibility: z.string(),
   canDisplayDetailsOnNationalWebsite: z.boolean(),
+  canEditGdprOptIn: z.boolean().optional(),
+  canEditShareRevenueData: z.boolean().optional(),
 }));
 
 export const professionalDetailsSchema = apiEnvelope(z.looseObject({
   userId: z.number(),
-  vatReferenceNumber: z.string(),
-  registeredTaxOffice: z.string(),
+  vatReferenceNumber: nullableString.optional(),
+  registeredTaxOffice: nullableString.optional(),
   business: z.string(),
   keywords: z.string(),
-  directNumber: z.string(),
+  directNumber: nullableString.optional(),
   faxNumber: z.string(),
-  tollfreeNumber: z.string(),
+  tollfreeNumber: nullableString.optional(),
+  mobileNumber: nullableString.optional(),
   requiredSpeciality: z.string(),
 }));
 
@@ -283,5 +287,9 @@ export const timezonesSchema = apiEnvelope(z.looseObject({
 }));
 
 export const memberLanguagesSchema = apiEnvelope(z.array(memberLookup));
-export const memberCountriesSchema = apiEnvelope(z.array(memberLookup.extend({ countryCode: z.string() })));
+export const memberCountriesSchema = apiEnvelope(z.array(z.looseObject({
+  id: z.union([z.string(), z.number()]),
+  token: z.string(),
+  countryCode: z.string().optional(),
+})));
 export const availableChapterMembersSchema = apiEnvelope(z.array(idAndName));

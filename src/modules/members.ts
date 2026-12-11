@@ -227,7 +227,7 @@ export interface MemberManagePrivacyContent {
   canManageTrainingHistory: boolean;
 }
 
-/** @wire STATIC The edit profile response is stored whole by BNI Connect. */
+/** @wire LIVE The edit profile response is stored whole by BNI Connect. */
 export type MemberProfileContent = Record<string, unknown>;
 
 /** @wire STATIC */
@@ -241,7 +241,7 @@ export interface PrivacySettingsUpdate {
   memberShowAddress: string;
   groupNotificationEmailPreference: string;
   emailPreferredCountry: number;
-  memberNotificationEmailAddress: string;
+  memberNotificationEmailAddress: string | null;
   memberForwardMailReceive: string;
   memberForwardMailSent: string;
   memberForwardConnectionRequests: string;
@@ -257,14 +257,17 @@ export interface PrivacySettingsUpdate {
   memberGdprOptIn: string;
   shareRevenueData: string;
   memberShowAddressPublicSites: string;
-  showMemberInNationalWebsite: boolean | null;
+  showMemberInNationalWebsite: string | boolean | null;
   memberShowTollFreeNumberVisibility: string;
   memberShowDirectNumberVisibility: string;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface PrivacySettingsContent extends PrivacySettingsUpdate {
   canDisplayDetailsOnNationalWebsite: boolean;
+  canEditGdprOptIn?: boolean;
+  canEditShareRevenueData?: boolean;
+  emailPreferredCountries?: unknown[];
 }
 
 /** @wire STATIC */
@@ -272,16 +275,17 @@ export interface MemberUpdateMessage {
   responseMessage: string;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface ProfessionalDetailsUpdate {
   userId: number;
-  vatReferenceNumber: string;
-  registeredTaxOffice: string;
+  vatReferenceNumber?: string | null;
+  registeredTaxOffice?: string | null;
   business: string;
   keywords: string;
-  directNumber: string;
+  directNumber?: string | null;
   faxNumber: string;
-  tollfreeNumber: string;
+  tollfreeNumber?: string | null;
+  mobileNumber?: string | null;
   requiredSpeciality: string;
 }
 
@@ -293,7 +297,7 @@ export interface PaymentSettingsUpdate {
   autoRenewalOptedIn: boolean;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface PaymentSettingsContent {
   renewalDueDate: string;
   membershipPeriods: { id: number; name: string }[];
@@ -359,7 +363,7 @@ export interface MessageInfoContent {
   inboxMessageCount: number;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface TimezonesContent {
   timezoneCoordInfoList: { timezone: string; [key: string]: unknown }[];
 }
@@ -428,15 +432,17 @@ export type CredentialsUpdate = { emailAddress: string } & (
   | { username: null; currentPassword: string; newPassword: string; confirmPassword: string }
 );
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface MemberLookupItem {
   id: number;
   token: string;
 }
 
-/** @wire STATIC */
-export interface MemberCountryItem extends MemberLookupItem {
-  countryCode: string;
+/** @wire LIVE */
+export interface MemberCountryItem {
+  id: string | number;
+  token: string;
+  countryCode?: string;
 }
 
 /** @wire STATIC */
@@ -449,7 +455,7 @@ export interface GalleryDeleteBody {
   pictureGalleryId: string;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface AvailableChapterMembersOptions {
   alphabetical?: boolean;
   validateMemberStatus?: boolean;
@@ -457,7 +463,7 @@ export interface AvailableChapterMembersOptions {
   slipType?: SlipType;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface AvailableChapterMember {
   id: number;
   name: string;
@@ -476,7 +482,7 @@ export class MembersModule {
     return this.api.get(`${member}/home`, { schema: memberHomeSchema, query: viewAs });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getProfile(viewAs?: ViewAsMember): Promise<ApiEnvelope<MemberProfileContent>> {
     return this.api.get(`${member}/profile`, { schema: memberProfileSchema, query: viewAs });
   }
@@ -506,7 +512,7 @@ export class MembersModule {
     return this.api.get(`${member}/manage-privacy`, { schema: memberManagePrivacySchema, query: viewAs });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getPrivacySettings(): Promise<ApiEnvelope<PrivacySettingsContent>> {
     return this.api.get(`${member}/privacy-settings`, { schema: privacySettingsSchema });
   }
@@ -531,7 +537,7 @@ export class MembersModule {
     return this.api.get(`${member}/membership-duration`, { schema: membershipDurationSchema, query: viewAs });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getAvailableChapterMembers(options: AvailableChapterMembersOptions = {}): Promise<ApiEnvelope<AvailableChapterMember[]>> {
     const { alphabetical, validateMemberStatus, includeNonMembers, slipType } = options;
     const headers = new Headers();
@@ -542,7 +548,7 @@ export class MembersModule {
     return this.api.get('/member-api/slips/available-members-list', { schema: availableChapterMembersSchema, headers });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getProfessionalDetails(): Promise<ApiEnvelope<ProfessionalDetailsUpdate>> {
     return this.api.get(`${member}/professional-details`, { schema: professionalDetailsSchema });
   }
@@ -552,7 +558,7 @@ export class MembersModule {
     return this.api.put(`${member}/professional-details`, { schema: memberUpdateMessageSchema, body: payload, isWrite: true });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getPaymentSettings(): Promise<ApiEnvelope<PaymentSettingsContent>> {
     return this.api.get(`${member}/payment-settings`, { schema: paymentSettingsSchema });
   }
@@ -567,7 +573,7 @@ export class MembersModule {
     return this.api.get(`${member}/message-info`, { schema: messageInfoSchema, query: viewAs });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getTimezones(viewAs?: ViewAsMember): Promise<ApiEnvelope<TimezonesContent>> {
     return this.api.get(`${member}/timezones`, { schema: timezonesSchema, query: { 'map-id': 1, uuId: viewAs?.uuId } });
   }
@@ -612,12 +618,12 @@ export class MembersModule {
     return this.api.put('/core-api/portal/v2/credentials', { body: payload, isWrite: true });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getLanguages(): Promise<ApiEnvelope<MemberLookupItem[]>> {
     return this.api.get('/core-api/data/languages', { schema: memberLanguagesSchema });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getCountries(): Promise<ApiEnvelope<MemberCountryItem[]>> {
     return this.api.get('/core-api/data/countries', { schema: memberCountriesSchema });
   }

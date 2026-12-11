@@ -248,3 +248,162 @@ describe('SDK response validation', () => {
     expect(await request.catch(serializedError)).not.toContain(privateValue);
   });
 });
+
+describe('live-verified wire schema fixes', () => {
+  it('accepts yearly LIFETIME graph points without month or monthName', async () => {
+    const lifetimeSeries = [{ year: 2025, value: 4 }, { year: 2026, value: 9 }];
+    const payload = {
+      content: {
+        userId: 101,
+        tyfcbGiven: lifetimeSeries,
+        tyfcbReceived: lifetimeSeries,
+        referralsGiven: lifetimeSeries,
+        referralsReceived: lifetimeSeries,
+        oneToOnes: lifetimeSeries,
+        visitors: lifetimeSeries,
+        ceu: lifetimeSeries,
+        scale: 'YEAR',
+      },
+    };
+    const result = await modules(payload).dashboard.getGraphStats('LIFETIME');
+    expect(result).toEqual(payload);
+    expectTypeOf(result.content.visitors[0]?.month).toEqualTypeOf<number | undefined>();
+    expectTypeOf(result.content.visitors[0]?.monthName).toEqualTypeOf<string | undefined>();
+  });
+
+  it('accepts nullable notification email and string showMemberInNationalWebsite in privacy settings', async () => {
+    const payload = {
+      content: {
+        userId: 101,
+        memberShowBio: 'ALL',
+        memberShowConnections: 'ALL',
+        memberShowRecommendations: 'ALL',
+        memberShowGallery: 'ALL',
+        memberShowEmail: 'ALL',
+        memberShowAddress: 'ALL',
+        groupNotificationEmailPreference: 'DAILY',
+        emailPreferredCountry: 1,
+        emailPreferredCountries: [],
+        memberNotificationEmailAddress: null,
+        memberForwardMailReceive: 'Y',
+        memberForwardMailSent: 'N',
+        memberForwardConnectionRequests: 'Y',
+        memberForwardRecommendationRequests: 'Y',
+        memberOptOutOfOptionalEmails: 'N',
+        memberShowPublicSites: 'Y',
+        memberShowPhoneNumberVisibility: 'ALL',
+        memberShowMobileNumberVisibility: 'ALL',
+        memberShowFaxVisibility: 'NONE',
+        memberShowEmailPublicSites: 'Y',
+        memberShowWebsiteVisibility: 'ALL',
+        memberShowSocialNetworkingLinksVisibility: 'ALL',
+        memberGdprOptIn: 'Y',
+        shareRevenueData: 'Y',
+        memberShowAddressPublicSites: 'Y',
+        showMemberInNationalWebsite: 'Y',
+        memberShowTollFreeNumberVisibility: 'NONE',
+        memberShowDirectNumberVisibility: 'NONE',
+        canDisplayDetailsOnNationalWebsite: true,
+        canEditGdprOptIn: false,
+        canEditShareRevenueData: true,
+      },
+    };
+    const result = await modules(payload).members.getPrivacySettings();
+    expect(result).toEqual(payload);
+    expectTypeOf(result.content.memberNotificationEmailAddress).toEqualTypeOf<string | null>();
+    expectTypeOf(result.content.showMemberInNationalWebsite).toEqualTypeOf<string | boolean | null>();
+  });
+
+  it('accepts nullable optional fields in professional details', async () => {
+    const payload = {
+      content: {
+        userId: 101,
+        vatReferenceNumber: null,
+        registeredTaxOffice: null,
+        business: 'Fixture Advisory',
+        keywords: 'fixture,consulting',
+        directNumber: null,
+        faxNumber: '',
+        tollfreeNumber: null,
+        mobileNumber: null,
+        requiredSpeciality: '',
+      },
+    };
+    const result = await modules(payload).members.getProfessionalDetails();
+    expect(result).toEqual(payload);
+    expectTypeOf(result.content.mobileNumber).toEqualTypeOf<string | null | undefined>();
+    expectTypeOf(result.content.vatReferenceNumber).toEqualTypeOf<string | null | undefined>();
+  });
+
+  it('accepts string-id countries without countryCode for both members and visitors', async () => {
+    const payload = {
+      content: [
+        { id: 'fixture-us', token: 'country.fixture_us' },
+        { id: 42, token: 'country.fixture_legacy', countryCode: 'ZZ' },
+      ],
+    };
+    const memberCountries = await modules(payload).members.getCountries();
+    const visitorCountries = await modules(payload).visitors.listReferenceCountries();
+    expect(memberCountries).toEqual(payload);
+    expect(visitorCountries).toEqual(payload);
+    expectTypeOf(memberCountries.content[0]!.id).toEqualTypeOf<string | number>();
+    expectTypeOf(visitorCountries.content[0]!.countryCode).toEqualTypeOf<string | undefined>();
+  });
+
+  it('accepts null profile_image_id and requested_speciality in advanced member search', async () => {
+    const payload = {
+      content: {
+        search_results: [
+          {
+            ...searchResult,
+            profile_image_id: null,
+            requested_speciality: null,
+          },
+        ],
+        total_results: 1,
+        total_pages: 1,
+      },
+    };
+    const result = await modules(payload).search.searchMembersAdvanced(searchRequest);
+    expect(result).toEqual(payload);
+    expectTypeOf(result.content.search_results[0]!.profile_image_id).toEqualTypeOf<string | null | undefined>();
+    expectTypeOf(result.content.search_results[0]!.requested_speciality).toEqualTypeOf<string | null | undefined>();
+  });
+
+  it('accepts null profile_photo in social group topics and single topic responses', async () => {
+    const topicsPayload = {
+      content: {
+        group_id: 10,
+        topics: [
+          {
+            topic_id: 20,
+            topic_name: 'Fixture Topic',
+            posted_by: 'Fixture Member',
+            profile_id: 30,
+            profile_photo: null,
+            posted_on: '2026-01-15T10:00:00Z',
+            total_comments: 2,
+            is_edit: false,
+            is_delete: false,
+          },
+        ],
+        total_records: 1,
+      },
+    };
+    const topicPayload = {
+      content: {
+        topic_name: 'Fixture Topic',
+        topic_description: 'Fixture description',
+        profile_photo: null,
+      },
+    };
+    const listResult = await modules(topicsPayload).social.groups.listTopics(10, {
+      page: 0, no_of_records: 5, sort_by: '', topic_keyword_search: '', topic_id: null,
+    });
+    const detailResult = await modules(topicPayload).social.groups.getTopic(20);
+    expect(listResult).toEqual(topicsPayload);
+    expect(detailResult).toEqual(topicPayload);
+    expectTypeOf(listResult.content.topics[0]!.profile_photo).toEqualTypeOf<string | null | undefined>();
+    expectTypeOf(detailResult.content.profile_photo).toEqualTypeOf<string | null | undefined>();
+  });
+});

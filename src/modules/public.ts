@@ -140,7 +140,7 @@ export class PublicModule {
     return response.text();
   }
 
-  /** Returns the profession suggestions as HTML. @wire STATIC */
+  /** Returns the profession suggestions as HTML. @wire LIVE */
   async searchProfession(profession: string): Promise<string> {
     const response = await this.post({ action: 'search_profession', locale: 'en', profession });
     return response.text();
@@ -165,7 +165,7 @@ export class PublicModule {
     return this.readJson(response, publicVisitorEventSchema);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   async lookupCountry(): Promise<PublicCountryLookupResponse> {
     const response = await this.post({ action: 'ip_lookup_country' });
     return this.readJson(response, publicCountryLookupSchema);

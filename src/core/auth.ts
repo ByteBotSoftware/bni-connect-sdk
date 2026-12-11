@@ -1,7 +1,7 @@
 import { Buffer } from 'node:buffer';
 import { z } from 'zod';
 import { CookieJar } from './cookie-jar.js';
-import { BNI_PORTALS, resolveConfig, resolveCredentials } from './config.js';
+import { BNI_PORTALS, resolveConfig, resolveConfiguredCredentials } from './config.js';
 import type { BniClientOptions, BniPortal, ClientCredentials } from './config.js';
 import { BniAuthError, BniLegacySessionExpiredError, BniSchemaValidationError, readApiErrors } from './errors.js';
 import type { BniAuthErrorCode } from './errors.js';
@@ -16,6 +16,50 @@ export interface PasswordLoginOptions {
   password: string;
   bridgeLegacySession?: boolean;
 }
+
+export interface SessionKeepaliveOptions {
+  portal?: BniPortal;
+  intervalMs?: number;
+  onError?: (error: unknown) => void;
+}
+
+export interface SessionKeepaliveHandle {
+  stop: () => void;
+}
+
+const DEFAULT_KEEPALIVE_INTERVAL_MS = 2 * 60 * 60 * 1000;
+const MAIN_SCRIPT_PATTERN = /<script\b[^>]*\bsrc=["']([^"']*main\.[^"']+\.js)["']/i;
+const IDENTITY_BASIC_AUTH_PATTERN =
+  /Authorization:"Basic "\+\([^?]+\?"([A-Za-z0-9+/=]+)":"([A-Za-z0-9+/=]+)"\)/;
+
+interface SecondaryPortalDiscoverySpec {
+  pagePath: string;
+  connectClientId: string;
+  corporateClientId: string;
+}
+
+const SECONDARY_PORTAL_DISCOVERY: Record<Exclude<BniPortal, 'identity'>, SecondaryPortalDiscoverySpec> = {
+  visitor: {
+    pagePath: '/web/visitors/',
+    connectClientId: 'VISITOR_PORTAL',
+    corporateClientId: 'CC_VISITOR_PORTAL',
+  },
+  groups: {
+    pagePath: '/web/groups/',
+    connectClientId: 'GROUPS_PORTAL',
+    corporateClientId: 'CC_GROUPS_PORTAL',
+  },
+  connections: {
+    pagePath: '/web/connections/',
+    connectClientId: 'CONNECTION_PORTAL',
+    corporateClientId: 'CC_CONNECTION_PORTAL',
+  },
+  testimonials: {
+    pagePath: '/web/testimonials/',
+    connectClientId: 'TESTIMONIAL_PORTAL',
+    corporateClientId: 'CC_TESTIMONIAL_PORTAL',
+  },
+};
 
 const sessionEnvelope = z.object({
   content: z.object({
@@ -68,6 +112,8 @@ export class AuthManager {
   private readonly store: TokenStore;
   private readonly operations = new OperationQueue<BniPortal>();
   private readonly refreshes = new Map<BniPortal, Promise<StoredSession>>();
+  private readonly discoveredCredentials = new Map<BniPortal, ClientCredentials>();
+  private readonly discoveries = new Map<BniPortal, Promise<ClientCredentials>>();
 
   constructor(private readonly options: BniClientOptions = {}) {
     this.config = resolveConfig(options);
@@ -75,9 +121,9 @@ export class AuthManager {
     this.cookieJar = options.cookieJar ?? new CookieJar(this.config.webBaseUrl);
   }
 
-  loginWithPassword({ username, password, bridgeLegacySession = true }: PasswordLoginOptions): Promise<StoredSession> {
+  async loginWithPassword({ username, password, bridgeLegacySession = true }: PasswordLoginOptions): Promise<StoredSession> {
+    const credentials = await this.resolvePortalCredentials('identity');
     return this.operations.run('identity', async () => {
-      const credentials = resolveCredentials('identity', this.options.clientCredentials);
       const session = await this.exchange('identity', '/auth-api/authenticate', {
         client_id: credentials.clientId,
         user_id: username,
@@ -90,10 +136,12 @@ export class AuthManager {
     });
   }
 
-  authenticateWithMasterToken(masterToken: string, portal: BniPortal = 'identity'): Promise<StoredSession> {
+  async authenticateWithMasterToken(masterToken: string, portal: BniPortal = 'identity'): Promise<StoredSession> {
+    const credentials = await this.resolvePortalCredentials(portal);
     return this.operations.run(portal, async () => {
       const session = await this.exchange(portal, '/auth-api/authenticate-token',
-        portal === 'visitor' ? { masterToken } : { masterToken, variant: 'connect' });
+        portal === 'visitor' ? { masterToken } : { masterToken, variant: 'connect' },
+        credentials);
       await this.saveSession(portal, session);
       return session;
     });
@@ -101,6 +149,34 @@ export class AuthManager {
 
   refresh(portal: BniPortal = 'identity'): Promise<StoredSession> {
     return this.startRefresh(portal, false);
+  }
+
+  startKeepalive(options: SessionKeepaliveOptions = {}): SessionKeepaliveHandle {
+    const portal = options.portal ?? 'identity';
+    const intervalMs = options.intervalMs ?? DEFAULT_KEEPALIVE_INTERVAL_MS;
+    if (!Number.isFinite(intervalMs) || intervalMs <= 0) {
+      throw new RangeError('intervalMs must be a positive finite number.');
+    }
+
+    let stopped = false;
+    const timer = setInterval(() => {
+      void this.refresh(portal).catch(error => {
+        try {
+          options.onError?.(error);
+        } catch {
+          // Never allow an observer error to produce an unhandled rejection.
+        }
+      });
+    }, intervalMs);
+    timer.unref?.();
+
+    return {
+      stop: () => {
+        if (stopped) return;
+        stopped = true;
+        clearInterval(timer);
+      },
+    };
   }
 
   /** Check for a locally stored session without making a request or rotating tokens. */
@@ -142,8 +218,9 @@ export class AuthManager {
     const refresh = this.operations.run(portal, async () => {
       const session = await this.requireSession(portal);
       if (onlyIfExpired && Date.now() < Date.parse(session.expiresAt)) return session;
+      const credentials = await this.resolvePortalCredentials(portal);
       try {
-        const rotated = await this.exchange(portal, '/auth-api/refresh-token', { value: session.refreshToken });
+        const rotated = await this.exchange(portal, '/auth-api/refresh-token', { value: session.refreshToken }, credentials);
         await this.saveSession(portal, rotated);
         return rotated;
       } catch (error) {
@@ -155,6 +232,102 @@ export class AuthManager {
     }).finally(() => this.refreshes.delete(portal));
     this.refreshes.set(portal, refresh);
     return refresh;
+  }
+
+  private async resolvePortalCredentials(portal: BniPortal): Promise<ClientCredentials> {
+    const configured = resolveConfiguredCredentials(portal, this.options.clientCredentials);
+    if (configured) return configured;
+
+    if (!this.config.autoDiscoverClientCredentials) {
+      throw new BniAuthError('missing_client_credentials', portal);
+    }
+
+    const cached = this.discoveredCredentials.get(portal);
+    if (cached) return cached;
+
+    const pending = this.discoveries.get(portal);
+    if (pending) return pending;
+
+    const discovery = this.discoverCredentials(portal)
+      .then(credentials => {
+        this.discoveredCredentials.set(portal, credentials);
+        return credentials;
+      })
+      .finally(() => this.discoveries.delete(portal));
+    this.discoveries.set(portal, discovery);
+    return discovery;
+  }
+
+  private async discoverCredentials(portal: BniPortal): Promise<ClientCredentials> {
+    const pagePath = portal === 'identity' ? '/login/' : SECONDARY_PORTAL_DISCOVERY[portal].pagePath;
+    const pageUrl = endpoint(this.config.webBaseUrl, pagePath);
+    const { text: html, finalUrl } = await this.fetchPublicText(pageUrl, portal);
+
+    const scriptSrc = html.match(MAIN_SCRIPT_PATTERN)?.[1];
+    if (!scriptSrc) throw new BniAuthError('missing_client_credentials', portal);
+
+    let scriptUrl: URL;
+    try {
+      scriptUrl = new URL(scriptSrc, finalUrl ?? pageUrl);
+    } catch {
+      throw new BniAuthError('missing_client_credentials', portal);
+    }
+    if (!['https:', 'http:'].includes(scriptUrl.protocol) ||
+        scriptUrl.origin !== pageUrl.origin || scriptUrl.username || scriptUrl.password) {
+      throw new BniAuthError('missing_client_credentials', portal);
+    }
+
+    const { text: bundle } = await this.fetchPublicText(scriptUrl, portal);
+    if (portal === 'identity') {
+      const match = bundle.match(IDENTITY_BASIC_AUTH_PATTERN);
+      const encoded = this.config.concept === 'CORPORATE' ? match?.[1] : match?.[2];
+      if (!encoded) throw new BniAuthError('missing_client_credentials', portal);
+      const decoded = Buffer.from(encoded, 'base64').toString('utf8');
+      const separator = decoded.indexOf(':');
+      if (separator <= 0 || separator === decoded.length - 1) {
+        throw new BniAuthError('missing_client_credentials', portal);
+      }
+      return {
+        clientId: decoded.slice(0, separator),
+        clientSecret: decoded.slice(separator + 1),
+      };
+    }
+
+    const spec = SECONDARY_PORTAL_DISCOVERY[portal];
+    const clientId = this.config.concept === 'CORPORATE' ? spec.corporateClientId : spec.connectClientId;
+    const secretPattern = new RegExp(`["']${clientId}["'][^;]{0,200}["']([A-Za-z0-9!@#$%^&*._-]{8,64})["']`);
+    const clientSecret = bundle.match(secretPattern)?.[1];
+    if (!clientSecret) throw new BniAuthError('missing_client_credentials', portal);
+    return { clientId, clientSecret };
+  }
+
+  private async fetchPublicText(url: URL, portal: BniPortal): Promise<{ text: string; finalUrl?: URL }> {
+    let response: Response;
+    try {
+      response = await this.config.fetch(url, {
+        method: 'GET',
+        signal: AbortSignal.timeout(this.config.timeoutMs),
+      });
+    } catch {
+      throw new BniAuthError('missing_client_credentials', portal);
+    }
+    if (!response.ok) {
+      await discardBody(response);
+      throw new BniAuthError('missing_client_credentials', portal);
+    }
+    let finalUrl: URL | undefined;
+    if (response.url) {
+      try {
+        finalUrl = new URL(response.url);
+      } catch {
+        finalUrl = undefined;
+      }
+    }
+    try {
+      return { text: await response.text(), finalUrl };
+    } catch {
+      throw new BniAuthError('missing_client_credentials', portal);
+    }
   }
 
   private async requireSession(portal: BniPortal): Promise<StoredSession> {
@@ -189,7 +362,7 @@ export class AuthManager {
     portal: BniPortal,
     path: string,
     body: Record<string, string>,
-    credentials = resolveCredentials(portal, this.options.clientCredentials),
+    credentials: ClientCredentials,
   ): Promise<StoredSession> {
     const { clientId, clientSecret } = credentials;
     const basic = Buffer.from(`${clientId}:${clientSecret}`, 'utf8').toString('base64');

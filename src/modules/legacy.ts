@@ -346,7 +346,7 @@ export class LegacyModule {
     return this.legacy.getJson(`${securePath}/messagesViewSentMessageJson`, { schema: legacyMessageTableSchema });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listUnreadMessages(): Promise<LegacyUnreadMessage[]> {
     return this.legacy.getJson(`${securePath}/viewAccordionUnreadMessagesListJson`, { schema: legacyUnreadMessagesSchema });
   }
@@ -372,7 +372,7 @@ export class LegacyModule {
     return this.legacy.getJson(`${securePath}/viewUpcomingEventsJson`, { schema: legacyUpcomingEventsSchema });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listUpcomingEventNotifications(eventLimit = 31): Promise<LegacyUpcomingEventNotification[]> {
     return this.legacy.getJson(`${securePath}/accordionViewUpcomingEventsNotifications`, { schema: legacyUpcomingEventNotificationsSchema, query: { eventLimit } });
   }
@@ -439,7 +439,7 @@ export class LegacyModule {
     return this.legacy.getJson(`${securePath}/buildDetails`, { schema: legacyBuildDetailsSchema, ajax: false });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   keepalive(): Promise<void> {
     return this.legacy.keepalive();
   }

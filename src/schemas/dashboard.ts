@@ -41,8 +41,8 @@ export const dashboardFlagsSchema = apiEnvelope(z.looseObject({
 
 const graphSeries = z.array(z.looseObject({
   year: z.number(),
-  month: z.number(),
-  monthName: z.string(),
+  month: z.number().optional(),
+  monthName: z.string().optional(),
   value: z.number(),
 }));
 export const graphStatsSchema = apiEnvelope(z.looseObject({

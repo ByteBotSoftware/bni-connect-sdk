@@ -237,14 +237,14 @@ export interface GroupTopicsRequest {
   topic_id: string | null;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface GroupTopic {
   topic_id: number;
   topic_name: string;
   topic_description?: string;
   posted_by: string;
   profile_id: number;
-  profile_photo: string;
+  profile_photo?: string | null;
   posted_on: string;
   total_comments: number;
   is_edit: boolean;
@@ -258,10 +258,11 @@ export interface GroupTopicsResponse {
   total_records: number;
 }
 
-/** @wire STATIC Also the response content for a single topic. */
+/** @wire LIVE Also the response content for a single topic. */
 export interface GroupTopicBody {
   topic_name: string;
   topic_description: string;
+  profile_photo?: string | null;
 }
 
 /** @wire STATIC */
@@ -335,17 +336,17 @@ export class GroupsApi {
     return this.get(`${groupsPath}/translations`, translationsSchema, { locale });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getGroupTypes(): Promise<ApiEnvelope<GroupDataItem[]>> {
     return this.get(`${groupData}/group-types`, groupTypesSchema);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getAccessTypes(): Promise<ApiEnvelope<{ access_types: GroupDataItem[] }>> {
     return this.get(`${groupData}/access-types`, groupAccessTypesSchema);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getLanguages(): Promise<ApiEnvelope<{ languages: GroupDataItem[] }>> {
     return this.get(`${groupData}/languages`, groupLanguagesSchema);
   }
@@ -360,7 +361,7 @@ export class GroupsApi {
     return this.post(`${groupsV1}/all-groups`, groupListSchema, false, body);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listMyGroups(body: GroupSearchRequest): Promise<ApiEnvelope<GroupList>> {
     return this.post(`${groupsV1}/my-groups`, groupListSchema, false, body);
   }
@@ -383,7 +384,7 @@ export class GroupsApi {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getGroupDetails(groupId: number): Promise<ApiEnvelope<{ group: GroupDetail }>> {
     return this.get(`${groupsV1}/group/${groupId}/details`, groupDetailsSchema);
   }
@@ -403,7 +404,7 @@ export class GroupsApi {
     return this.delete(`${groupsV1}/${groupId}/delete`);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listParticipants(groupId: number, body: GroupParticipantsRequest): Promise<ApiEnvelope<GroupParticipantsResponse>> {
     return this.post(`${groupsV1}/${groupId}/view-participants`, groupParticipantsSchema, false, body);
   }
@@ -433,17 +434,17 @@ export class GroupsApi {
     return this.post(`${groupsV1}/${groupId}/assign-role/${role}`, groupTokenSchema, true);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getGroupUserData(groupId: number): Promise<ApiEnvelope<GroupUserData>> {
     return this.get(`${groupsV1}/${groupId}/group-user-data`, groupUserDataSchema);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listTopics(groupId: number, body: GroupTopicsRequest): Promise<ApiEnvelope<GroupTopicsResponse>> {
     return this.post(`${groupsV1}/${groupId}/topics`, groupTopicsSchema, false, body);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getTopic(topicId: number): Promise<ApiEnvelope<GroupTopicBody>> {
     return this.get(`${groupsV1}/topics/${topicId}`, groupTopicSchema);
   }
@@ -466,7 +467,7 @@ export class GroupsApi {
     return this.delete(`${groupsV1}/topics/${topicId}/delete`);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listComments(topicId: number, body: GroupCommentsRequest): Promise<ApiEnvelope<GroupCommentsResponse>> {
     return this.post(`${groupsV1}/topics/${topicId}/comments`, groupCommentsSchema, false, body);
   }
@@ -572,12 +573,12 @@ export class ConnectionsApi {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   searchMembers(memberKeyword: string): Promise<ApiEnvelope<Record<string, unknown>[]>> {
     return this.get(`${connectionsPath}/search-member`, connectionMemberSearchSchema, { memberKeyword: memberKeyword.trim() });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listMyConnections(query: SearchConnectionsQuery): Promise<ApiEnvelope<ConnectionSearchPage>> {
     return this.get(`${connectionsPath}/v1`, connectionSearchSchema, { ...query });
   }
@@ -587,12 +588,12 @@ export class ConnectionsApi {
     return this.get(`${connectionsPath}/v1/user-connections`, userConnectionsSchema, { ...query, userId });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listSentRequests(): Promise<ApiEnvelope<ConnectionRequestItem[]>> {
     return this.get(`${connectionsPath}/sent-requests`, connectionRequestsSchema);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listReceivedRequests(): Promise<ApiEnvelope<ConnectionRequestItem[]>> {
     return this.get(`${connectionsPath}/received-requests`, connectionRequestsSchema);
   }
@@ -717,7 +718,7 @@ export class TestimonialsApi {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listMyTestimonials(body: ReceivedTestimonialsRequest): Promise<ApiEnvelope<TestimonialList>> {
     return this.api.post<ApiEnvelope<TestimonialList>>(`${testimonialsV1}/received`, {
       schema: testimonialListSchema,
@@ -733,7 +734,7 @@ export class TestimonialsApi {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listGivenTestimonials(query: SocialPageQuery): Promise<ApiEnvelope<TestimonialList>> {
     return this.api.get<ApiEnvelope<TestimonialList>>(`${testimonialsV1}/given`, {
       schema: testimonialListSchema,
@@ -741,7 +742,7 @@ export class TestimonialsApi {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   listPendingTestimonials(query: SocialPageQuery): Promise<ApiEnvelope<TestimonialList<PendingTestimonialItem>>> {
     return this.api.get(`${testimonialsV1}/requests`, {
       schema: pendingTestimonialsSchema,

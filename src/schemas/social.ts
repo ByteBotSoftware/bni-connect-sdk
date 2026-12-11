@@ -65,7 +65,7 @@ export const groupTopicsSchema = apiEnvelope(z.looseObject({
     topic_name: z.string(),
     posted_by: z.string(),
     profile_id: z.number(),
-    profile_photo: z.string(),
+    profile_photo: nullableString.optional(),
     posted_on: z.string(),
     total_comments: z.number(),
     is_edit: z.boolean(),
@@ -74,7 +74,11 @@ export const groupTopicsSchema = apiEnvelope(z.looseObject({
   total_records: z.number(),
 }));
 
-export const groupTopicSchema = apiEnvelope(z.looseObject({ topic_name: z.string(), topic_description: z.string() }));
+export const groupTopicSchema = apiEnvelope(z.looseObject({
+  topic_name: z.string(),
+  topic_description: z.string(),
+  profile_photo: nullableString.optional(),
+}));
 export const groupCommentsSchema = apiEnvelope(z.looseObject({
   comments: z.array(z.looseObject({
     comment_id: z.number().optional(),

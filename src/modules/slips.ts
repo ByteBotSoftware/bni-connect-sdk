@@ -5,7 +5,7 @@ import type { ApiEnvelope, ViewAsMember } from './members.js';
 
 const slips = '/member-api/slips';
 
-/** @wire STATIC */
+/** @wire LIVE */
 export type SlipType = 'ONE_TO_ONE' | 'REFERRAL' | 'TYFCB';
 
 /** @wire STATIC */
@@ -63,31 +63,31 @@ export interface CeuSlipRequest {
   origin: 'CONNECT';
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface CeuDefaultsContent {
   defaultAvailableCEUs: Record<string, { creditsPerCourse: number; [key: string]: unknown }>;
 }
 
-/** @wire STATIC Supply dates in the legacy page's locale-specific format. */
+/** @wire LIVE Supply dates in the legacy page's locale-specific format. */
 export interface TrackingDateRange {
   startDate: string;
   endDate: string;
 }
 
-/** @wire STATIC */
+/** @wire LIVE */
 export interface TrackedReferralFilter extends TrackingDateRange {
   status?: string;
 }
 
 export const TrackingDateRangeResponseSchema = z.object({ message: z.string() });
-/** @wire STATIC */
+/** @wire LIVE */
 export type TrackingDateRangeResponse = z.infer<typeof TrackingDateRangeResponseSchema>;
 
 // Keep the original cells alongside the projected text rows.
 export const TrackedReferralsResponseSchema = z.object({
   trackedReferralDataList: z.array(z.array(z.union([z.string(), z.number(), z.boolean(), z.null()])).length(7)),
 });
-/** @wire STATIC */
+/** @wire LIVE */
 export interface TrackedReferralsResponse {
   trackedReferralDataList: unknown[][];
 }
@@ -118,7 +118,7 @@ export interface ReferralTrackingLineEditPayload {
 export const ReferralTrackingLineEditResponseSchema = z.looseObject({ message: z.string().optional() });
 export type ReferralTrackingLineEditResponse = z.infer<typeof ReferralTrackingLineEditResponseSchema>;
 
-/** @wire STATIC Column order comes from the legacy DataTable. */
+/** @wire LIVE Column order comes from the legacy DataTable. */
 export interface TrackedReferralRow {
   referralName: string;
   email: string;
@@ -130,7 +130,7 @@ export interface TrackedReferralRow {
   optionsHtml: string;
 }
 
-/** @wire STATIC The wire list is retained alongside the positional projection. */
+/** @wire LIVE The wire list is retained alongside the positional projection. */
 export interface TrackedReferrals extends TrackedReferralsResponse {
   rows: TrackedReferralRow[];
 }
@@ -157,17 +157,30 @@ function cellText(cell: unknown): string {
 export class SlipsModule {
   constructor(private readonly api: ApiTransport, private readonly legacy: LegacyTransport) {}
 
-  /** @wire STATIC */
+  /**
+   * Server-verified required fields (`400 BAD_REQUEST_DATA`): `toIdUser`, `referralPersonName`
+   * (non-empty), `referralType`, `phoneNumber`, `temperature`, `cardGiven`, `callRequired`,
+   * and `confidential`.
+   * @wire STATIC
+   */
   createReferral(payload: ReferralSlipRequest): Promise<unknown> {
     return this.api.put(`${slips}/referral`, { body: payload, isWrite: true });
   }
 
-  /** @wire STATIC */
+  /**
+   * Server-verified required fields (`400 BAD_REQUEST_DATA`): `referralAmount`, `referralType`,
+   * and a selected recipient (`fromUser` or `nonMemberGroup`; server validates `userBeenProvided`).
+   * @wire STATIC
+   */
   createTyfcb(payload: TyfcbSlipRequest): Promise<unknown> {
     return this.api.put(`${slips}/TYFCB`, { body: payload, isWrite: true });
   }
 
-  /** @wire STATIC */
+  /**
+   * Server-verified required fields (`400 BAD_REQUEST_DATA`): `metWithUserID`, `initiatedMeeting`,
+   * `dateMet`, `location` (non-blank), and `comments`.
+   * @wire STATIC
+   */
   createOneToOne(payload: OneToOneSlipRequest, options?: OneToOneOptions): Promise<unknown> {
     return this.api.put(`${slips}/one2one`, {
       body: payload,
@@ -176,17 +189,21 @@ export class SlipsModule {
     });
   }
 
-  /** @wire STATIC */
+  /**
+   * Server-verified validation (`400 BAD_REQUEST_DATA`): at least one CEU attendance count field
+   * must be greater than `0`.
+   * @wire STATIC
+   */
   createCeu(payload: CeuSlipRequest, viewAs?: ViewAsMember): Promise<unknown> {
     return this.api.put(`${slips}/CEU`, { body: payload, query: viewAs, isWrite: true });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getCeuDefaults(): Promise<ApiEnvelope<CeuDefaultsContent>> {
     return this.api.get(`${slips}/CEU/stats/defaults`);
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   async isValidTrackingDateRange({ startDate, endDate }: TrackingDateRange): Promise<boolean> {
     const response = await this.legacy.postFormJson<TrackingDateRangeResponse>(
       '/web/secure/isValidMonthDiff', { startDate, endDate },
@@ -195,7 +212,7 @@ export class SlipsModule {
     return response.message === 'true';
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   async listTrackedReferrals({ startDate, endDate, status = '' }: TrackedReferralFilter): Promise<TrackedReferrals> {
     const { trackedReferralDataList } = await this.legacy.postFormJson<TrackedReferralsResponse>(
       '/web/secure/referralTrackingSheetJson', { startDate, endDate, status },

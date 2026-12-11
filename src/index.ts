@@ -2,7 +2,7 @@ export { BniConnectClient } from './client.js';
 export { ApiTransport } from './core/api-transport.js';
 export type { ApiRequestOptions } from './core/api-transport.js';
 export { AuthManager } from './core/auth.js';
-export type { PasswordLoginOptions } from './core/auth.js';
+export type { PasswordLoginOptions, SessionKeepaliveHandle, SessionKeepaliveOptions } from './core/auth.js';
 export { BNI_PORTALS, DEFAULT_WEB_BASE_URL } from './core/config.js';
 export type { BniClientOptions, BniConcept, BniPortal, ClientCredentials, ClientCredentialsConfig } from './core/config.js';
 export { CookieJar } from './core/cookie-jar.js';

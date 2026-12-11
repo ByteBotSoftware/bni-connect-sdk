@@ -112,6 +112,57 @@ export const PalmsAttendanceMemberSchema = z.strictObject({
   attendance: z.array(z.array(attendanceCode)),
 });
 
+export const PersonalReferralGivenRowSchema = z.strictObject({
+  date: z.string(),
+  to: z.string(),
+  referral: z.string(),
+  insideOutside: z.string(),
+  status: z.string(),
+  phoneNumber: z.string(),
+  email: z.string(),
+  comments: z.string(),
+  referralTemp: z.string(),
+  trackingSheetStatus: z.string(),
+  palmsStatus: z.string(),
+});
+export const PersonalTyfcbGivenRowSchema = z.strictObject({
+  date: z.string(),
+  thankYouTo: z.string(),
+  amount: z.string(),
+  businessType: z.string(),
+  referralTier: z.string(),
+  comments: z.string(),
+  palmsStatus: z.string(),
+});
+export const PersonalOneToOneRowSchema = z.strictObject({
+  date: z.string(),
+  metWith: z.string(),
+  initiatedBy: z.string(),
+  location: z.string(),
+  topics: z.string(),
+  palmsStatus: z.string(),
+});
+export const PersonalCeuRowSchema = z.strictObject({
+  date: z.string(),
+  courseTitle: z.string(),
+  creditsPerCourse: z.string(),
+  qtyEarned: z.string(),
+  totalCreditsEarned: z.string(),
+  palmsStatus: z.string(),
+});
+export const PersonalReferralTrackingSheetRowSchema = z.strictObject({
+  date: z.string(),
+  referralName: z.string(),
+  referralPhone: z.string(),
+  referralEmail: z.string(),
+  referredBy: z.string(),
+  referrerNotes: z.string(),
+  lastUpdated: z.string(),
+  status: z.string(),
+  tyfcb: z.string(),
+  comments: z.string(),
+});
+
 export type ChapterRosterRow = z.infer<typeof ChapterRosterRowSchema>;
 export type RosterLeadershipRow = z.infer<typeof RosterLeadershipRowSchema>;
 export type SummaryPalmsRow = z.infer<typeof SummaryPalmsRowSchema>;
@@ -122,6 +173,11 @@ export type AbsenceRow = z.infer<typeof AbsenceRowSchema>;
 export type ClassificationNotInChapterRow = z.infer<typeof ClassificationNotInChapterRowSchema>;
 export type PalmsAttendanceMonth = z.infer<typeof PalmsAttendanceMonthSchema>;
 export type PalmsAttendanceMember = z.infer<typeof PalmsAttendanceMemberSchema>;
+export type PersonalReferralGivenRow = z.infer<typeof PersonalReferralGivenRowSchema>;
+export type PersonalTyfcbGivenRow = z.infer<typeof PersonalTyfcbGivenRowSchema>;
+export type PersonalOneToOneRow = z.infer<typeof PersonalOneToOneRowSchema>;
+export type PersonalCeuRow = z.infer<typeof PersonalCeuRowSchema>;
+export type PersonalReferralTrackingSheetRow = z.infer<typeof PersonalReferralTrackingSheetRowSchema>;
 
 type ReportId = string | number;
 
@@ -134,9 +190,14 @@ export interface DatedChapterReportParams extends ChapterReportParams {
 export interface ChapterRegionReportParams extends ChapterReportParams { regionId: ReportId }
 export interface ActionMenuParams extends ChapterRegionReportParams { countryId: ReportId }
 export interface SummaryPalmsParams extends DatedChapterReportParams { showDroppedMembers?: boolean }
+/**
+ * `chapterId` and `membershipId` are the URL-decoded encrypted tokens from
+ * `/web/secure/reportsChapterPersonalVPForm` (`#encryptChapterIdParam` and `#membershipIdMemberPersonalVP`).
+ */
 export interface PersonalPalmsParams extends DatedChapterReportParams {
-  /** The encrypted chapter parameter from the Personal VP form. */
+  /** URL-decoded encrypted chapter token from `#encryptChapterIdParam`. */
   chapterId: string;
+  /** URL-decoded encrypted membership token from `#membershipIdMemberPersonalVP`. */
   membershipId: ReportId;
 }
 export interface ReportMonth { month: string; year: string }
@@ -172,6 +233,28 @@ export interface MemberSubReportParams {
   /** Member Details appends the region's display name as IdOrg. */
   regionName?: string;
 }
+export interface PersonalMemberReportParams {
+  membershipId: ReportId;
+  /** Inclusive dates in MM/DD/YYYY format. */
+  startDate: string;
+  endDate: string;
+  chapterId?: ReportId;
+}
+export interface PersonalReferralsGivenReportParams extends PersonalMemberReportParams {
+  ignoreReportHeadingLocation?: boolean;
+}
+export interface PersonalReferralTrackingSheetReportParams extends PersonalMemberReportParams {
+  countryId?: ReportId;
+  regionId?: ReportId;
+}
+export interface PersonalMeetingActivitySheetReportParams {
+  membershipId: ReportId;
+  /** Inclusive dates in MM/DD/YYYY format. */
+  startDate: string;
+  endDate: string;
+  layoutType?: 'table' | 'slip';
+  showExport?: 'Y' | 'N';
+}
 
 export interface ReportXls {
   bytes: Uint8Array;
@@ -202,11 +285,31 @@ export interface ReportExports {
   exportXls(options?: { withoutHeaders?: boolean }): Promise<ReportXls>;
 }
 
-export interface RawReport extends ReportExports {
-  html: string;
+export interface ReportSortTarget {
+  orderby?: string;
+  direction?: string;
+  label?: string;
+  url?: string;
+}
+
+export interface ReportSortControls {
   sortLinks: ReportSortLink[];
+  sortBy(target: string | ReportSortTarget): Promise<string>;
+}
+
+export interface RawReport extends ReportExports, ReportSortControls {
+  html: string;
   tables: ReportTable[];
 }
+
+export interface PersonalTypedReport<T> extends ReportExports, ReportSortControls {
+  rows: T[];
+}
+export type PersonalReferralsGivenReport = PersonalTypedReport<PersonalReferralGivenRow>;
+export type PersonalTyfcbGivenReport = PersonalTypedReport<PersonalTyfcbGivenRow>;
+export type PersonalOneToOneReport = PersonalTypedReport<PersonalOneToOneRow>;
+export type PersonalCeuReport = PersonalTypedReport<PersonalCeuRow>;
+export type PersonalReferralTrackingSheetReport = PersonalTypedReport<PersonalReferralTrackingSheetRow>;
 
 export interface ChapterRosterReport extends ReportExports {
   officers: string[];
@@ -255,10 +358,62 @@ const classificationHeaders = {
   classification: "Classifications your chapter doesn't have",
   chapterCount: 'Number of chapters that have this classification',
 };
+const personalReferralsGivenHeaders = {
+  date: 'Date',
+  to: 'To',
+  referral: 'Referral',
+  insideOutside: 'Inside/Outside',
+  status: 'Status',
+  phoneNumber: 'Phone Number',
+  email: 'Email',
+  comments: 'Comments',
+  referralTemp: 'Referral Temp',
+  trackingSheetStatus: 'Tracking Sheet Status',
+  palmsStatus: 'PALMS Status',
+};
+const personalTyfcbGivenHeaders = {
+  date: 'Date',
+  thankYouTo: 'Thank you to',
+  amount: 'Amount',
+  businessType: 'New/Repeat Business',
+  referralTier: 'Tier 1 (inside) referral, Tier 2 (outside) referral, Tier 3+ referral',
+  comments: 'Comments',
+  palmsStatus: 'PALMS Status',
+};
+const personalOneToOneHeaders = {
+  date: 'Date',
+  metWith: 'Met with',
+  initiatedBy: 'Initiated by',
+  location: 'Location',
+  topics: 'Topics',
+  palmsStatus: 'PALMS Status',
+};
+const personalCeuHeaders = {
+  date: 'Date',
+  courseTitle: 'Course Title',
+  creditsPerCourse: 'Credits per Course',
+  qtyEarned: 'Qty Earned',
+  totalCreditsEarned: 'Total Credits Earned',
+  palmsStatus: 'PALMS Status',
+};
+const personalReferralTrackingSheetHeaders = {
+  date: 'Date',
+  referralName: 'Referral Name',
+  referralPhone: 'Referral Phone',
+  referralEmail: 'Referral Email',
+  referredBy: 'Referred By',
+  referrerNotes: 'Referrer Notes',
+  lastUpdated: 'Last Updated',
+  status: 'Status',
+  tyfcb: 'TYFCB',
+  comments: 'Comments',
+};
 
 const safeHeaders = new Set([
   ...[rosterHeaders, leadershipHeaders, summaryHeaders, personalHeaders, sponsoredHeaders, trainingHeaders,
-    attendanceHeaders, absenceHeaders, classificationHeaders].flatMap(headers => Object.values(headers)),
+    attendanceHeaders, absenceHeaders, classificationHeaders, personalReferralsGivenHeaders,
+    personalTyfcbGivenHeaders, personalOneToOneHeaders, personalCeuHeaders,
+    personalReferralTrackingSheetHeaders].flatMap(headers => Object.values(headers)),
   ...monthLabel.options, 'Training Information',
 ]);
 
@@ -370,6 +525,59 @@ function readRows<T>(
   const headers = assertTableHeaders($, selector, Object.values(mapping), endpoint, strict);
   const table = $(selector).first().get(0);
   return table ? projectRows(dataRows($, table), headers, mapping, schema, endpoint, selector) : [];
+}
+
+function findTableByHeaders($: CheerioAPI, expected: readonly string[]): { table?: AnyNode; label: string } {
+  const tables = $('table').toArray();
+  const exact = tables.find(table => {
+    const headers = readHeaders($, table);
+    return headers.length === expected.length && expected.every((header, index) => headers[index] === header);
+  });
+  if (exact) {
+    const id = $(exact).attr('id');
+    return { table: exact, label: id ? `#${id}` : 'table' };
+  }
+  const expectedSet = new Set(expected);
+  const partial = tables.find(table => readHeaders($, table).some(header => expectedSet.has(header)));
+  const fallback = partial ?? tables.find(table => readHeaders($, table).length > 0);
+  const id = fallback ? $(fallback).attr('id') : undefined;
+  return { table: fallback, label: id ? `#${id}` : 'table' };
+}
+
+function personalDataRows($: CheerioAPI, table: AnyNode, expectedColumns: number): DataRow[] {
+  return tableRows($, table).flatMap(row => {
+    const rowElement = $(row);
+    if (rowElement.closest('tfoot').closest('table').get(0) === table) return [];
+    if (rowElement.children('th').toArray().some(cell => normalizeText($(cell).text()))) return [];
+    if (!rowElement.children('td').length) return [];
+    const cells = rowElement.children('td, th').toArray();
+    const values = cells.map(cell => normalizeText($(cell).text()));
+    if (cells.some(cell => $(cell).find('table').length) &&
+        cells.every((cell, index) => $(cell).find('table').length || !values[index])) return [];
+    if (values.every(value => value === '')) return [];
+    const colspans = cells.map(cell => Number($(cell).attr('colspan') ?? 1));
+    const hasRowspan = cells.some(cell => Number($(cell).attr('rowspan') ?? 1) !== 1);
+    const totalColspan = colspans.reduce((sum, span) => sum + span, 0);
+    if (cells.length === 1 && totalColspan >= expectedColumns) return [];
+    const hasColspan = colspans.some(span => span !== 1);
+    if (hasColspan && !hasRowspan && totalColspan === expectedColumns) {
+      const firstNonEmpty = values.find(Boolean) ?? '';
+      if (/^(?:total|grand\s+total|subtotal)\b/iu.test(firstNonEmpty)) return [];
+    }
+    return [{ cells: values, spansColumns: hasRowspan || hasColspan }];
+  });
+}
+
+function readPersonalModuleRows<T>(
+  $: CheerioAPI, mapping: Record<string, string>, schema: z.ZodType<T>,
+  endpoint: string, strict: boolean,
+): T[] {
+  const expected = Object.values(mapping);
+  const { table, label } = findTableByHeaders($, expected);
+  const headers = table ? readHeaders($, table) : [];
+  requireHeaders(headers, expected, endpoint, label, strict);
+  if (!table) return [];
+  return projectRows(personalDataRows($, table, headers.length), headers, mapping, schema, endpoint, label);
 }
 
 function readMemberRows<T>(
@@ -540,8 +748,8 @@ export class ReportsModule {
   }
 
   async runRawReport(reportPath: string, queryParams: RequestParams = {}): Promise<RawReport> {
-    const { $, html, sortLinks, exports } = await this.loadReport(reportPath, queryParams);
-    return { html, sortLinks, ...exports, tables: rawTables($) };
+    const { $, html, exports, sort } = await this.loadReport(reportPath, queryParams);
+    return { html, ...exports, ...sort, tables: rawTables($) };
   }
 
   exportReportXls(exportUrl: string): Promise<ReportXls> {
@@ -623,26 +831,26 @@ export class ReportsModule {
     return { rows, ...exports };
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getVpReport({ chapterId, month, year }: VpReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterVP', { IdOrg: chapterId, Month: month, Year: year });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getCumulativeVpReport({ chapterId, fromMonth, fromYear, toMonth, toYear }: CumulativeVpReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterCumulativeVP', {
       IdOrg: chapterId, FromMonth: fromMonth, FromYear: fromYear, ToMonth: toMonth, ToYear: toYear,
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getChapterTrafficLights({ regionId, chapterId, month, year }: ChapterTrafficLightsParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterChapterTrafficLights', {
       IdRegion: regionId, IdOrg: chapterId, Month: month, Year: year,
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getChapterVisitorReport({
     chapterId, startDate, endDate, category, firstName, lastName,
   }: ChapterVisitorReportParams): Promise<RawReport> {
@@ -652,26 +860,26 @@ export class ReportsModule {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getVisitorRegistrationReport({ chapterId, startDate, endDate }: DatedChapterReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterProspectiveVisitorRegistration', {
       IdOrg: chapterId, startDate, endDate, __exports_details: 1,
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getVisitorNotAttendedReport({ chapterId, startDate, endDate }: DatedChapterReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterProspectiveVisitorAbsence', {
       IdOrg: chapterId, startDate, endDate, __exports_details: 1,
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getMembershipDuesReport({ chapterId, endDate }: MembershipDuesReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterMembershipDues', { IdOrg: chapterId, endDate });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getMeetingNotesReport({ chapterId }: ChapterReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterMeetingNotesReport', { IdOrg: chapterId });
   }
@@ -696,17 +904,17 @@ export class ReportsModule {
     });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getSponsorReport({ chapterId, startDate, endDate }: DatedChapterReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterSponsorNewReport', { IdOrg: chapterId, startDate, endDate });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getRegionalLeadershipReport({ regionId, chapterId }: ChapterRegionReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterRegionalLeadershipReport', { IdRegion: regionId, IdOrg: chapterId });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getSpeakerReport({ regionId, startDate, endDate, chapterId, chapterIds }: SpeakerReportParams): Promise<RawReport> {
     const all = String(chapterId) === '-1';
     const path = secure + 'reportsChapterCustomSpeakerReport' + (all ? 'All' : '');
@@ -716,29 +924,147 @@ export class ReportsModule {
     });
   }
 
-  /** @wire STATIC Member Details is a list of links to the four member subreports. */
+  /** @wire LIVE Member Details is a list of links to the four member subreports. */
   getMemberDetailsReport({ countryId, regionId, chapterId }: ActionMenuParams): Promise<RawReport> {
     return this.runRawReport(memberDetailsPath, { countryId, regionId, chapterId });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getMemberBioReport({ membershipId, regionName }: MemberSubReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterCustomViewMemberBio', { IdMembership: membershipId, IdOrg: regionName });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getMemberCommercialReport({ membershipId, regionName }: MemberSubReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterCustomViewMemberCommercial', { IdMembership: membershipId, IdOrg: regionName });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getMemberGainsReport({ membershipId, regionName }: MemberSubReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterCustomViewMemberGains', { IdMembership: membershipId, IdOrg: regionName });
   }
 
-  /** @wire STATIC */
+  /** @wire LIVE */
   getMemberTopsReport({ membershipId, regionName }: MemberSubReportParams): Promise<RawReport> {
     return this.runRawReport(secure + 'reportsChapterCustomViewMemberTops', { IdMembership: membershipId, IdOrg: regionName });
+  }
+
+  /** @wire LIVE */
+  getReferralsGivenReport({
+    membershipId, startDate, endDate, chapterId, ignoreReportHeadingLocation,
+  }: PersonalReferralsGivenReportParams): Promise<PersonalReferralsGivenReport> {
+    return this.runPersonalModuleReport(
+      secure + 'reportsChapterMemberModuleReferralsGiven',
+      {
+        IdMembership: membershipId,
+        startDate,
+        endDate,
+        __heading_chapter: chapterId ?? '-1',
+        ...(ignoreReportHeadingLocation ? { ignoreReportHeadingLocation: 'true' } : {}),
+      },
+      personalReferralsGivenHeaders,
+      PersonalReferralGivenRowSchema,
+    );
+  }
+
+  /** @wire LIVE */
+  getTyfcbGivenReport({
+    membershipId, startDate, endDate, chapterId,
+  }: PersonalMemberReportParams): Promise<PersonalTyfcbGivenReport> {
+    return this.runPersonalModuleReport(
+      secure + 'reportsChapterMemberModuleTyfcbGiven',
+      {
+        IdMembership: membershipId,
+        startDate,
+        endDate,
+        __heading_country: '-1',
+        __heading_region: '-1',
+        __heading_chapter: chapterId ?? '-1',
+      },
+      personalTyfcbGivenHeaders,
+      PersonalTyfcbGivenRowSchema,
+    );
+  }
+
+  /** @wire LIVE */
+  getOneToOneReport({
+    membershipId, startDate, endDate, chapterId,
+  }: PersonalMemberReportParams): Promise<PersonalOneToOneReport> {
+    return this.runPersonalModuleReport(
+      secure + 'reportsChapterMemberModuleOneToOne',
+      {
+        IdMembership: membershipId,
+        startDate,
+        endDate,
+        __heading_country: '-1',
+        __heading_region: '-1',
+        __heading_chapter: chapterId ?? '-1',
+      },
+      personalOneToOneHeaders,
+      PersonalOneToOneRowSchema,
+    );
+  }
+
+  /** @wire LIVE */
+  getCeuReport({
+    membershipId, startDate, endDate, chapterId,
+  }: PersonalMemberReportParams): Promise<PersonalCeuReport> {
+    return this.runPersonalModuleReport(
+      secure + 'reportsChapterMemberModuleCeu',
+      {
+        IdMembership: membershipId,
+        startDate,
+        endDate,
+        __heading_country: '-1',
+        __heading_region: '-1',
+        __heading_chapter: chapterId ?? '-1',
+      },
+      personalCeuHeaders,
+      PersonalCeuRowSchema,
+    );
+  }
+
+  /** @wire LIVE */
+  getReferralTrackingSheetReport({
+    membershipId, startDate, endDate, countryId, regionId, chapterId,
+  }: PersonalReferralTrackingSheetReportParams): Promise<PersonalReferralTrackingSheetReport> {
+    return this.runPersonalModuleReport(
+      secure + 'reportsChapterMemberModuleReferralTrackingSheet',
+      {
+        IdMembership: membershipId,
+        startDate,
+        endDate,
+        __heading_country: countryId ?? '-1',
+        __heading_region: regionId ?? '-1',
+        __heading_chapter: chapterId ?? '-1',
+      },
+      personalReferralTrackingSheetHeaders,
+      PersonalReferralTrackingSheetRowSchema,
+    );
+  }
+
+  /** @wire LIVE */
+  getPersonalMeetingActivitySheetReport({
+    membershipId, startDate, endDate, layoutType = 'table', showExport = 'Y',
+  }: PersonalMeetingActivitySheetReportParams): Promise<RawReport> {
+    return this.runRawReport(secure + 'reportsChapterMemberModulePersonalMeetingActivitySheet', {
+      IdMembership: membershipId,
+      startDate,
+      endDate,
+      layoutType,
+      __show_export: showExport,
+    });
+  }
+
+  private async runPersonalModuleReport<T>(
+    reportPath: string,
+    query: RequestParams,
+    mapping: Record<string, string>,
+    schema: z.ZodType<T>,
+  ): Promise<PersonalTypedReport<T>> {
+    const { $, exports, sort } = await this.loadReport(reportPath, query);
+    const rows = readPersonalModuleRows($, mapping, schema, reportPath, this.strict);
+    return { rows, ...exports, ...sort };
   }
 
   private readRosterLeadership(
@@ -783,7 +1109,13 @@ export class ReportsModule {
     const wrapper = await this.legacy.getHtml(reportPath, { query });
     const base = resolveEndpoint(this.legacy['config'].webBaseUrl, reportPath);
     if (base.pathname === memberDetailsPath) {
-      return { $: load(wrapper), html: wrapper, sortLinks: [], exports: this.reportExports({}, base.pathname) };
+      return {
+        $: load(wrapper),
+        html: wrapper,
+        sortLinks: [],
+        exports: this.reportExports({}, base.pathname),
+        sort: this.reportSortControls([], base.pathname),
+      };
     }
     const $wrapper = load(wrapper);
     const viewer = $wrapper('iframe[src]').toArray().map(node => parseLink($wrapper(node).attr('src'), base.href))
@@ -817,7 +1149,50 @@ export class ReportsModule {
         });
       }
     });
-    return { $, html, sortLinks, exports: this.reportExports(exportLinks, base.pathname) };
+    return {
+      $,
+      html,
+      sortLinks,
+      exports: this.reportExports(exportLinks, base.pathname),
+      sort: this.reportSortControls(sortLinks, base.pathname),
+    };
+  }
+
+  private reportSortControls(sortLinks: ReportSortLink[], endpoint: string): ReportSortControls {
+    return {
+      sortLinks,
+      sortBy: async target => {
+        let url: string | undefined;
+        if (typeof target === 'string') {
+          const direct = sortLinks.find(link => link.url === target);
+          if (direct) {
+            url = direct.url;
+          } else {
+            const lower = target.toLowerCase();
+            url = sortLinks.find(link =>
+              link.orderby === target ||
+              link.orderby?.toLowerCase() === lower ||
+              link.label.toLowerCase() === lower,
+            )?.url;
+          }
+        } else if (target.url) {
+          url = sortLinks.find(link => link.url === target.url)?.url;
+        } else {
+          url = sortLinks.find(link => {
+            if (target.orderby !== undefined && link.orderby?.toLowerCase() !== target.orderby.toLowerCase()) return false;
+            if (target.direction !== undefined && link.direction?.toLowerCase() !== target.direction.toLowerCase()) return false;
+            if (target.label !== undefined && link.label.toLowerCase() !== target.label.toLowerCase()) return false;
+            return target.orderby !== undefined || target.direction !== undefined || target.label !== undefined;
+          })?.url;
+        }
+        if (!url) {
+          throw new BniSchemaValidationError(endpoint, [
+            { path: 'sortLinks', code: 'custom', message: 'Expected requested report sort link' },
+          ], 'html');
+        }
+        return this.sortReport(url);
+      },
+    };
   }
 
   private reportExports(exportLinks: ReportExportLinks, endpoint: string): ReportExports {
