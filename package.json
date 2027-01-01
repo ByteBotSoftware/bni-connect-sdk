@@ -43,9 +43,9 @@
     "verify:live": "node scripts/verify-live.mjs"
   },
   "devDependencies": {
-    "@types/node": "^20.19.43",
-    "typescript": "^5.9.3",
-    "vitest": "^4.1.12"
+    "@types/node": "^26.6.12",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
   },
   "dependencies": {
     "cheerio": "^1.2.0",
