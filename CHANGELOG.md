@@ -6,6 +6,8 @@ Changes that matter to people who use the SDK. The format follows [Keep a Change
 
 ### Added
 
+- `createRecognitionAdapter` validates external recognition and birthday feeds with caller-supplied schemas. See the [adapter guide](docs/recognition.md).
+
 - The SDK is open source under the [MIT license](LICENSE).
 - The package builds itself when you install it from GitHub.
 - Guides in [`docs`](docs), a contributing guide, a security policy and a code of conduct.

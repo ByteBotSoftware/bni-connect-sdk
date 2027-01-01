@@ -1,4 +1,6 @@
 export { BniConnectClient } from './client.js';
+export { createRecognitionAdapter } from './recognition.js';
+export type { RecognitionRequest } from './recognition.js';
 export { ApiTransport } from './core/api-transport.js';
 export type { ApiRequestOptions } from './core/api-transport.js';
 export { AuthManager } from './core/auth.js';
