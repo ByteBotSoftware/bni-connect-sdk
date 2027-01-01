@@ -49,11 +49,11 @@ jobs:
 
       - name: Checkout repository
         if: steps.creds.outputs.configured == 'true'
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up Node.js
         if: steps.creds.outputs.configured == 'true'
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -198,7 +198,7 @@ jobs:
 
       - name: Upload live drift report artifact
         if: always() && steps.creds.outputs.configured == 'true'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: live-drift-report
           path: live-drift-report.json
@@ -207,7 +207,7 @@ jobs:
 
       - name: Manage drift tracking issue
         if: steps.creds.outputs.configured == 'true' && (github.event_name != 'workflow_dispatch' || inputs.manage_issue)
-        uses: actions/github-script@v7
+        uses: actions/github-script@v9
         env:
           SWEEP_EXIT_CODE: ${{ steps.sweep.outputs.exit_code }}
         with:
